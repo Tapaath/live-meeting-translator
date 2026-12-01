@@ -3,7 +3,7 @@
     "apiRuntime": "node:20"
   },
   "globalHeaders": {
-    "Permissions-Policy": "microphone=(self), display-capture=(self)",
+    "Permissions-Policy": "microphone=(self)",
     "Referrer-Policy": "same-origin",
     "X-Content-Type-Options": "nosniff"
   },

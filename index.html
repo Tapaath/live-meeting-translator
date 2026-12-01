@@ -27,7 +27,6 @@
       <button data-lang="th" class="seg">ไทย</button>
       <button data-lang="en" class="seg">English</button>
     </div>
-    <div id="autoLangBadge" class="badge hidden">Auto TH / EN</div>
     <button id="btnStart" class="btn primary"><span class="dot"></span><span class="lbl">เริ่มแปล</span></button>
     <button id="btnShare" class="btn" title="ให้ผู้เข้าประชุมดูบนมือถือ">มือถือ / QR</button>
     <button id="btnPresent" class="btn" title="เต็มจอ (Esc เพื่อออก)">ขึ้นจอ</button>
@@ -49,49 +48,17 @@
       </label>
     </details>
 
-    <details open>
-      <summary>1. Engine <span class="muted">ระบบรับเสียงและแปล</span></summary>
-      <label class="radio"><input type="radio" name="engine" value="free">
-        <span><b>โหมดฟรี</b> · Browser + Google/Azure Translator<br><small class="muted">ไม่ต้องมี key ใช้ Chrome/Edge รับเสียงจากไมค์เท่านั้น ต้องกดเลือกภาษาที่พูดเอง</small></span></label>
-      <label class="radio"><input type="radio" name="engine" value="azure">
-        <span><b>โหมด Azure Speech</b> · Microsoft<br><small class="muted">แม่นกว่า สลับไทย/อังกฤษอัตโนมัติ ดึงเสียงจาก Teams/แท็บได้ ต้องมี Azure Speech key</small></span></label>
-    </details>
+    <div class="privacy-card">
+      <b>แปลสดเท่านั้น ไม่มีการบันทึก</b>
+      ไม่มีการเก็บเสียง ข้อความ หรือคำแปลไว้ในระบบ ข้อความบนจอหายเมื่อกด ล้างหน้าจอ หรือปิดหน้านี้
+    </div>
 
-    <details open id="secAzure">
-      <summary>2. Azure Speech</summary>
-      <div id="azureKeyBox">
-        <label>Speech Key<input type="password" id="azureKey" autocomplete="off" placeholder="xxxxxxxxxxxxxxxx"></label>
-        <label>Region<input type="text" id="azureRegion" placeholder="southeastasia"></label>
-      </div>
-      <p id="speechManaged" class="managed-note hidden">ใช้ Speech key จาก server บริษัท (ไม่ต้องกรอก)</p>
-      <label>ภาษาต้นทาง (Source)
-        <select id="sourceMode">
-          <option value="auto">Auto: ไทย + English (สลับได้ระหว่างประชุม)</option>
-          <option value="th">ไทยเท่านั้น</option>
-          <option value="en">English only</option>
-        </select>
-      </label>
-      <label>แหล่งเสียง (Audio input)
-        <select id="audioSource">
-          <option value="mic">ไมโครโฟน (ห้องประชุม)</option>
-          <option value="meeting">เสียงประชุมออนไลน์ (แชร์แท็บ Teams / หน้าจอ)</option>
-          <option value="mix">ไมโครโฟน + เสียงประชุมออนไลน์ (Hybrid)</option>
-        </select>
-      </label>
-      <label id="micRow">ไมโครโฟน
-        <select id="deviceId"><option value="">ค่าเริ่มต้นของระบบ (Default)</option></select>
-      </label>
-      <label>คำศัพท์เฉพาะ (Phrase list) <small class="muted">คั่นด้วย , ช่วยให้ฟังชื่อเฉพาะแม่นขึ้น</small>
-        <textarea id="phrases" rows="2" placeholder="Thai Wah, Workday, Tapioca starch, Vermicelli"></textarea>
-      </label>
-    </details>
-
-    <details open id="secFree">
-      <summary>2. โหมดฟรี: การแปล</summary>
+    <details open id="secTranslate">
+      <summary>1. การฟังและแปล <span class="muted">Chrome / Edge</span></summary>
       <label>Translator
         <select id="translator">
           <option value="google">Google Translate (ฟรี ไม่ต้องมี key)</option>
-          <option value="azure">Azure AI Translator (มี free tier)</option>
+          <option value="azure">Azure AI Translator (Microsoft · มี free tier)</option>
           <option value="server" id="optTrServer" hidden>Azure AI Translator (server บริษัท)</option>
         </select>
       </label>
@@ -100,11 +67,12 @@
         <label>Translator Region<input type="text" id="trRegion" placeholder="southeastasia"></label>
       </div>
       <label class="check"><input type="checkbox" id="interimTr"> แปลระหว่างพูด (live preview) <small class="muted">ลื่นกว่าแต่เรียก API บ่อย</small></label>
-      <p class="hint">โหมดฟรีรับเสียงจากไมค์ default ของเครื่องเท่านั้น ถ้าต้องการเสียงจาก Teams ให้ใช้โหมด Azure</p>
+      <p class="hint">ความเป็นส่วนตัว: Azure AI Translator ไม่จัดเก็บข้อความที่ส่งแปล (Microsoft No-Trace) ส่วน Google Translate ที่ใช้ฟรีไม่มีข้อตกลงระดับองค์กร สำหรับประชุมที่มีข้อมูลลับให้ใช้ Azure และเปิดด้วย Edge</p>
+      <p class="hint">รับเสียงจากไมโครโฟนที่ตั้งเป็นค่าเริ่มต้นของเครื่อง เลือกภาษาที่กำลังพูดด้วยปุ่ม ไทย / English ด้านบน (คีย์ลัด T / E)</p>
     </details>
 
     <details open>
-      <summary>3. ภาษา <span class="muted">Languages</span></summary>
+      <summary>2. ภาษา <span class="muted">Languages</span></summary>
       <table class="langtable">
         <thead><tr><th>ภาษา</th><th title="แปลภาษานี้ (ส่งให้มือถือด้วย)">แปล</th><th title="แสดงบนจอนี้">ขึ้นจอ</th></tr></thead>
         <tbody id="langRows"></tbody>
@@ -113,7 +81,7 @@
     </details>
 
     <details>
-      <summary>4. การแสดงผล <span class="muted">Display</span></summary>
+      <summary>3. การแสดงผล <span class="muted">Display</span></summary>
       <label>ขนาดตัวอักษร <output id="fontOut"></output><input type="range" id="fontSize" min="16" max="72" step="2"></label>
       <label>จำนวนบรรทัดต่อภาษา <output id="linesOut"></output><input type="range" id="lines" min="1" max="12" step="1"></label>
       <label>เลย์เอาต์
@@ -130,15 +98,16 @@
           <option value="green">พื้นเขียว (Chroma key สำหรับ OBS)</option>
         </select>
       </label>
+      <div class="row" style="margin-top:12px"><button id="btnClear" class="btn small danger">ล้างหน้าจอ</button></div>
     </details>
 
-    <details>
-      <summary>5. ส่งคำแปลไปมือถือ <span class="muted">Relay</span></summary>
+    <details id="secRelay">
+      <summary>4. ส่งคำแปลไปมือถือ <span class="muted">Relay</span></summary>
       <label>ช่องทาง
         <select id="relay">
           <option value="off">ปิด (แสดงบนจอนี้อย่างเดียว)</option>
-          <option value="peer">PeerJS · ฟรี ไม่ต้องตั้งค่า (P2P)</option>
-          <option value="azure">Azure Web PubSub · Microsoft (free tier)</option>
+          <option value="azure">Azure Web PubSub · Microsoft (แนะนำ)</option>
+          <option value="peer">PeerJS · ฟรี (เครือข่ายบริษัทอาจบล็อก)</option>
         </select>
       </label>
       <p id="relayManaged" class="managed-note hidden">Azure Web PubSub ตั้งค่าไว้ที่ server บริษัทแล้ว</p>
@@ -152,15 +121,6 @@
       <label class="check"><input type="checkbox" id="relayInterim"> ส่งข้อความระหว่างพูดด้วย (ลื่นขึ้น ใช้ข้อความมากขึ้น)</label>
     </details>
 
-    <details>
-      <summary>6. บันทึก <span class="muted">Transcript</span></summary>
-      <div class="row wrap">
-        <button id="btnCsv" class="btn small">ดาวน์โหลด CSV (Excel)</button>
-        <button id="btnTxt" class="btn small">ดาวน์โหลด TXT</button>
-        <button id="btnClear" class="btn small danger">ล้างหน้าจอ</button>
-      </div>
-      <p class="hint">ข้อมูลทั้งหมดเก็บในเบราว์เซอร์เครื่องนี้เท่านั้น Key ไม่ถูกส่งขึ้น GitHub</p>
-    </details>
   </aside>
 
   <!-- ============ STAGE ============ -->
@@ -169,8 +129,8 @@
     <div id="empty" class="empty">
       <span class="hex-tile"><img src="assets/tw-mark.png" alt=""></span>
       <h2>พร้อมใช้งาน</h2>
-      <p>เลือก Engine และภาษาที่ต้องการแสดงด้านซ้าย แล้วกด <b>เริ่มแปล</b></p>
-      <p class="muted">Pick an engine and languages, then press <b>Start</b>. Press <b>ขึ้นจอ</b> for full-screen captions.</p>
+      <p>เลือกภาษาที่ต้องการแสดงด้านซ้าย เลือกภาษาที่กำลังพูดด้านบน แล้วกด <b>เริ่มแปล</b></p>
+      <p class="muted">Live translation only. Nothing is recorded. Press <b>ขึ้นจอ</b> for full-screen captions.</p>
     </div>
   </main>
 </div>
@@ -180,7 +140,6 @@
   <span id="statusMsg">ยังไม่เริ่ม (Idle)</span>
   <span class="grow"></span>
   <span id="viewerCount" class="muted"></span>
-  <div class="meter" title="ระดับเสียง"><div id="meterBar"></div></div>
 </footer>
 
 <!-- ============ QR MODAL ============ -->
@@ -197,7 +156,6 @@
 
 <script src="vendor/peerjs.min.js"></script>
 <script src="vendor/qrcode.js"></script>
-<script src="vendor/speech-sdk.min.js"></script>
 <script type="module" src="js/host.js"></script>
 </body>
 </html>
