@@ -1,28 +1,28 @@
+// Host console: listens with the browser's speech recognition (Chrome / Edge), translates,
+// shows captions on screen and optionally relays them live to phones.
+//
+// LIVE ONLY, NOTHING IS RECORDED
+// - No transcript export, no history sent to late joiners, nothing written to storage.
+// - Only the few lines currently on screen are held in memory and they are discarded as new
+//   lines arrive, when "ล้างหน้าจอ" is pressed, or when the page is closed.
+// - localStorage keeps display/settings preferences only, never meeting content.
 import { LANGS, byCode } from './langs.js';
-import { listMicrophones } from './audio.js';
 import { translateAll } from './translator.js';
 import { WebSpeechEngine, webSpeechSupported } from './engine-webspeech.js';
-import { AzureSpeechEngine } from './engine-azure.js';
 import { createHostRelay } from './relay.js';
 import { DemoEngine } from './engine-demo.js';
-import { detectServer, api } from './server.js';
+import { detectServer } from './server.js';
 
 const DEMO = new URLSearchParams(location.search).has('demo');
 
 const $ = (s) => document.querySelector(s);
 const $$ = (s) => [...document.querySelectorAll(s)];
 const STORE = 'lmt.settings.v1';
+const MAX_KEEP = 14; // segments held in memory (enough for the largest "lines" setting)
 
 /* ------------------------------------------------------------------ settings */
 const DEFAULTS = {
-  engine: 'free',
-  freeLang: 'th',
-  sourceMode: 'auto',
-  audioSource: 'mic',
-  deviceId: '',
-  azureKey: '',
-  azureRegion: 'southeastasia',
-  phrases: 'Thai Wah',
+  speakLang: 'th',
   translator: 'google',
   trKey: '',
   trRegion: 'southeastasia',
@@ -47,13 +47,17 @@ const newRoom = () => Array.from(crypto.getRandomValues(new Uint8Array(6)))
 
 const FIRST_RUN = !localStorage.getItem(STORE);
 let SERVER = null; // company server capabilities (Azure Static Web Apps /api)
-let S = { ...DEFAULTS, ...JSON.parse(localStorage.getItem(STORE) || '{}') };
+const saved = JSON.parse(localStorage.getItem(STORE) || '{}');
+// Keep only known keys (drops settings of removed features, e.g. Azure Speech keys)
+let S = { ...DEFAULTS };
+for (const k of Object.keys(DEFAULTS)) if (k in saved) S[k] = saved[k];
+if (saved.freeLang && !('speakLang' in saved)) S.speakLang = saved.freeLang;
 if (!S.room) S.room = newRoom();
 const save = () => localStorage.setItem(STORE, JSON.stringify(S));
 save();
 
-/* ------------------------------------------------------------------ state */
-const segs = [];            // ordered list of segments
+/* ------------------------------------------------------------------ state (memory only) */
+const segs = [];            // the last few segments, for display only
 const segMap = new Map();   // id -> segment
 let engine = null;
 let relay = null;
@@ -73,26 +77,21 @@ function buildLangRows() {
     const c = cb.dataset.target;
     S.targets = LANGS.map(l => l.code).filter(x => x === c ? cb.checked : S.targets.includes(x));
     if (!cb.checked) { S.display = S.display.filter(x => x !== c); $(`[data-display="${c}"]`).checked = false; }
-    save(); render(); warnRestart();
+    save(); render(); relay && relay.send({ t: 'meta', langs: S.targets });
   });
   $$('[data-display]').forEach(cb => cb.onchange = () => {
     const c = cb.dataset.display;
-    if (cb.checked && !S.targets.includes(c)) { S.targets.push(c); $(`[data-target="${c}"]`).checked = true; warnRestart(); }
+    if (cb.checked && !S.targets.includes(c)) { S.targets.push(c); $(`[data-target="${c}"]`).checked = true; }
     S.display = LANGS.map(l => l.code).filter(x => x === c ? cb.checked : S.display.includes(x));
     save(); render();
   });
 }
 
-const FIELDS = ['azureKey', 'azureRegion', 'sourceMode', 'audioSource', 'deviceId', 'phrases', 'translator',
-  'trKey', 'trRegion', 'interimTr', 'showSrcTag', 'fontSize', 'lines', 'layout', 'theme', 'relay',
-  'azureConn', 'azureHub', 'room', 'relayInterim', 'hostPin'];
+const FIELDS = ['translator', 'trKey', 'trRegion', 'interimTr', 'showSrcTag', 'fontSize', 'lines', 'layout',
+  'theme', 'relay', 'azureConn', 'azureHub', 'room', 'relayInterim', 'hostPin'];
 
 let pinTimer = null;
 function bindForm() {
-  $$('input[name=engine]').forEach(r => {
-    r.checked = r.value === S.engine;
-    r.onchange = () => { S.engine = r.value; save(); syncVisibility(); warnRestart(); };
-  });
   for (const f of FIELDS) {
     const el = document.getElementById(f);
     if (!el) continue;
@@ -103,32 +102,20 @@ function bindForm() {
       save(); syncVisibility(); applyDisplay();
       if (['relay', 'azureConn', 'azureHub'].includes(f)) restartRelay();
       else if (f === 'hostPin') { clearTimeout(pinTimer); pinTimer = setTimeout(restartRelay, 700); }
-      else if (!['fontSize', 'lines', 'layout', 'theme', 'showSrcTag', 'interimTr', 'relayInterim'].includes(f)) warnRestart();
-      if (['showSrcTag'].includes(f)) render();
     });
   }
   $('#btnNewRoom').onclick = () => { S.room = newRoom(); $('#room').value = S.room; save(); restartRelay(); };
 }
 
 function syncVisibility() {
-  const az = S.engine === 'azure';
-  $('#secAzure').classList.toggle('hidden', !az);
-  $('#secFree').classList.toggle('hidden', az);
+  const srvPubsub = !!(SERVER && SERVER.pubsub);
   $('#azTrBox').classList.toggle('hidden', S.translator !== 'azure');
-  const srvSpeech = !!(SERVER && SERVER.speech), srvPubsub = !!(SERVER && SERVER.pubsub);
-  $('#azureKeyBox').classList.toggle('hidden', srvSpeech);
-  $('#speechManaged').classList.toggle('hidden', !srvSpeech);
   $('#relayManaged').classList.toggle('hidden', !(srvPubsub && S.relay === 'azure'));
-  $('#micRow').classList.toggle('hidden', S.audioSource === 'meeting');
   $('#azRelayBox').classList.toggle('hidden', S.relay !== 'azure' || srvPubsub);
-  $('#speakLangBox').classList.toggle('hidden', az && S.sourceMode === 'auto');
-  $('#autoLangBadge').classList.toggle('hidden', !(az && S.sourceMode === 'auto'));
-  $$('#speakLangBox .seg').forEach(b => b.classList.toggle('active', b.dataset.lang === currentSpeakLang()));
+  $$('#speakLangBox .seg').forEach(b => b.classList.toggle('active', b.dataset.lang === S.speakLang));
   $('#fontOut').textContent = S.fontSize + 'px';
   $('#linesOut').textContent = S.lines;
 }
-
-function currentSpeakLang() { return S.engine === 'azure' ? (S.sourceMode === 'auto' ? 'th' : S.sourceMode) : S.freeLang; }
 
 function applyDisplay() {
   document.body.classList.remove('theme-dark', 'theme-light', 'theme-green');
@@ -140,23 +127,11 @@ function applyDisplay() {
   render();
 }
 
-function warnRestart() { if (running) status('เปลี่ยนการตั้งค่าแล้ว กด หยุด แล้ว เริ่มแปล ใหม่เพื่อให้มีผล', 'warn'); }
-
-async function fillMics() {
-  const mics = await listMicrophones();
-  const sel = $('#deviceId');
-  sel.innerHTML = '<option value="">ค่าเริ่มต้นของระบบ (Default)</option>' +
-    mics.filter(m => m.deviceId && m.deviceId !== 'default')
-      .map((m, i) => `<option value="${m.deviceId}">${m.label || 'Microphone ' + (i + 1)}</option>`).join('');
-  sel.value = S.deviceId || '';
-}
-
 /* ------------------------------------------------------------------ status */
 function status(msg, level = 'info') {
   $('#statusMsg').textContent = msg;
   $('#statusDot').className = 'sdot ' + level;
 }
-function level(v) { $('#meterBar').style.width = Math.round(v * 100) + '%'; }
 
 /* ------------------------------------------------------------------ segments */
 const esc = (s) => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
@@ -164,17 +139,21 @@ const esc = (s) => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<':
 function upsert(seg, final) {
   let s = segMap.get(seg.id);
   if (!s) {
-    s = { id: seg.id, ts: Date.now(), src: seg.src, text: '', tr: {}, final: false };
+    s = { id: seg.id, src: seg.src, text: '', tr: {}, final: false };
     segMap.set(seg.id, s); segs.push(s);
-    if (segs.length > 500) segMap.delete(segs.shift().id);
+    while (segs.length > MAX_KEEP) segMap.delete(segs.shift().id);
   }
   s.src = seg.src;
   s.text = seg.text;
   s.final = final;
-  // Keep previous translations while a new interim has no translation yet (less flicker)
   if (seg.tr) Object.assign(s.tr, seg.tr);
   s.tr[s.src] = s.text;
   return s;
+}
+
+function clearAll() {
+  segs.length = 0; segMap.clear(); render();
+  relay && relay.send({ t: 'clear' });
 }
 
 let renderQueued = false;
@@ -198,11 +177,10 @@ function doRender() {
         <div class="panel-body"></div>
       </section>`).join('');
   }
-  // Last N finals + the current interim (if any)
-  const finals = segs.filter(s => s.final).slice(-S.lines);
+  const finals = segs.filter(s => s.final);
   const interim = segs.length && !segs[segs.length - 1].final ? segs[segs.length - 1] : null;
   const n = Math.max(1, S.lines);
-  const show = interim ? [...(n > 1 ? finals.slice(-(n - 1)) : []), interim] : finals;
+  const show = interim ? [...(n > 1 ? finals.slice(-(n - 1)) : []), interim] : finals.slice(-n);
 
   for (const panel of panels.children) {
     const c = panel.dataset.lang;
@@ -220,14 +198,14 @@ function doRender() {
   }
 }
 
-/* ------------------------------------------------------------------ relay */
+/* ------------------------------------------------------------------ relay (live push only) */
 let lastRelaySend = 0, relayTimer = null, pendingInterim = null;
-const pack = (s) => ({ id: s.id, ts: s.ts, src: s.src, text: s.text, tr: s.tr, final: s.final });
+const pack = (s) => ({ id: s.id, src: s.src, text: s.text, tr: s.tr, final: s.final });
 
 function relaySeg(s) {
   if (!relay) return;
   if (s.final) {
-    clearTimeout(relayTimer); pendingInterim = null;
+    clearTimeout(relayTimer); relayTimer = null; pendingInterim = null;
     relay.send({ t: 'seg', seg: pack(s) });
     return;
   }
@@ -261,7 +239,7 @@ async function restartRelay() {
     }, {
       onStatus: (m, l) => status(m, l),
       onViewers: (n, approx) => { viewerCount = n; updateViewerCount(approx); },
-      getHistory: () => segs.filter(s => s.final).slice(-30).map(pack),
+      getMeta: () => ({ t: 'meta', langs: S.targets }),
     });
     relay.send({ t: 'meta', langs: S.targets });
     if (!$('#shareModal').classList.contains('hidden')) openShare();
@@ -275,7 +253,7 @@ function updateViewerCount(approx) {
     approx ? `มือถือเชื่อมต่อ ${viewerCount} ครั้ง` : `มือถือออนไลน์ ${viewerCount} เครื่อง`;
 }
 
-/* ------------------------------------------------------------------ translation (free mode) */
+/* ------------------------------------------------------------------ translation */
 let interimTrTimer = null, interimTrBusy = false;
 
 const trSettings = () => ({ translator: S.translator, azureTranslator: { key: S.trKey, region: S.trRegion }, pin: S.hostPin });
@@ -283,8 +261,7 @@ const trSettings = () => ({ translator: S.translator, azureTranslator: { key: S.
 async function translateSeg(s) {
   try {
     const tr = await translateAll(s.text, s.src, S.targets, trSettings());
-    // The segment may have been finalised / changed while we waited.
-    if (segMap.get(s.id) !== s) return;
+    if (segMap.get(s.id) !== s) return; // already scrolled out of memory
     Object.assign(s.tr, tr);
     render(); relaySeg(s);
   } catch (e) {
@@ -295,35 +272,29 @@ async function translateSeg(s) {
 /* ------------------------------------------------------------------ engine callbacks */
 function onInterim(seg) {
   const s = upsert(seg, false);
-  if (S.engine === 'free' && !DEMO) {
-    // Clear stale translations of an interim so other languages show "typing" until translated
-    if (S.interimTr && !interimTrTimer) {
-      interimTrTimer = setTimeout(async () => {
-        interimTrTimer = null;
-        if (interimTrBusy || s.final) return;
-        interimTrBusy = true;
-        const snapshot = s.text;
-        try {
-          const tr = await translateAll(snapshot, s.src, S.targets, trSettings());
-          if (!s.final && s.text.startsWith(snapshot.slice(0, 5))) { Object.assign(s.tr, tr); s.tr[s.src] = s.text; render(); }
-        } catch {}
-        interimTrBusy = false;
-      }, 1800);
-    }
+  if (!DEMO && S.interimTr && !interimTrTimer) {
+    interimTrTimer = setTimeout(async () => {
+      interimTrTimer = null;
+      if (interimTrBusy || s.final) return;
+      interimTrBusy = true;
+      const snapshot = s.text;
+      try {
+        const tr = await translateAll(snapshot, s.src, S.targets, trSettings());
+        if (!s.final && s.text.startsWith(snapshot.slice(0, 5))) { Object.assign(s.tr, tr); s.tr[s.src] = s.text; render(); }
+      } catch {}
+      interimTrBusy = false;
+    }, 1800);
   }
   render(); relaySeg(s);
 }
 
 function onFinal(seg) {
   const s = upsert(seg, true);
-  if (S.engine === 'free' && !DEMO) {
-    // Drop interim-era translations; real ones arrive shortly.
-    for (const k of Object.keys(s.tr)) if (k !== s.src) delete s.tr[k];
-    render(); relaySeg(s);
-    translateSeg(s);
-  } else {
-    render(); relaySeg(s);
-  }
+  if (DEMO) { render(); relaySeg(s); return; }
+  // Drop interim-era translations; the real ones arrive shortly.
+  for (const k of Object.keys(s.tr)) if (k !== s.src) delete s.tr[k];
+  render(); relaySeg(s);
+  translateSeg(s);
 }
 
 /* ------------------------------------------------------------------ start / stop */
@@ -333,27 +304,17 @@ async function start() {
   try {
     if (DEMO) {
       engine = new DemoEngine({ targets: S.targets, onInterim, onFinal, onStatus: status });
-    } else if (S.engine === 'azure') {
-      engine = new AzureSpeechEngine({
-        key: S.azureKey, region: S.azureRegion, sourceMode: S.sourceMode, targets: S.targets,
-        getToken: SERVER && SERVER.speech ? () => api('speech-token', { pin: S.hostPin }) : null,
-        audioSource: S.audioSource, deviceId: S.deviceId,
-        phrases: S.phrases.split(',').map(x => x.trim()).filter(Boolean),
-        onInterim, onFinal, onStatus: status, onLevel: level,
-        onFatal: (msg) => stop(true).then(() => status(msg + ' · ตรวจสอบ Key / Region / อินเทอร์เน็ต', 'error')),
-      });
     } else {
-      if (!webSpeechSupported()) throw new Error('โหมดฟรีต้องใช้ Google Chrome หรือ Microsoft Edge');
+      if (!webSpeechSupported()) throw new Error('ต้องใช้ Google Chrome หรือ Microsoft Edge');
       if (S.translator === 'server' && SERVER?.pinRequired && !S.hostPin) throw new Error('กรุณาใส่ PIN ผู้จัดประชุม');
       if (S.translator === 'azure' && !S.trKey) throw new Error('กรุณาใส่ Azure Translator Key หรือเปลี่ยนเป็น Google');
-      engine = new WebSpeechEngine({ lang: S.freeLang, onInterim, onFinal, onStatus: status });
+      engine = new WebSpeechEngine({ lang: S.speakLang, onInterim, onFinal, onStatus: status });
     }
     const current = engine;
     await current.start();
-    if (engine !== current) return; // stopped (e.g. fatal error) while starting
+    if (engine !== current) return;
     running = true;
     setRunningUI('on');
-    fillMics();
     try { wakeLock = await navigator.wakeLock?.request('screen'); } catch {}
   } catch (e) {
     console.error(e);
@@ -365,14 +326,13 @@ async function start() {
   }
 }
 
-async function stop(quiet) {
+async function stop() {
   if (!engine && !running) return;
   running = false;
   const e = engine; engine = null;
   if (e) await e.stop();
-  level(0);
   setRunningUI('off');
-  if (!quiet) status('หยุดแล้ว (Stopped)', 'info');
+  status('หยุดแล้ว (Stopped) · ข้อความบนจอจะหายเมื่อกด ล้างหน้าจอ หรือปิดหน้านี้', 'info');
   try { wakeLock && wakeLock.release(); } catch {}
   render();
 }
@@ -388,12 +348,12 @@ function setRunningUI(state) {
 function openShare() {
   if (S.relay === 'off') {
     openSettings(true);
-    document.querySelectorAll('#settings details')[4].open = true;
+    $('#secRelay').open = true;
     $('#relay').focus();
-    status('เลือกช่องทางส่งคำแปลไปมือถือในข้อ 5 ก่อน (PeerJS ฟรี หรือ Azure Web PubSub)', 'warn');
+    status('เลือกช่องทางส่งคำแปลไปมือถือในข้อ 4 ก่อน (Azure Web PubSub หรือ PeerJS)', 'warn');
     return;
   }
-  if (!relay) { status('Relay ยังไม่พร้อม ตรวจสอบการตั้งค่าข้อ 5', 'error'); return; }
+  if (!relay) { status('ช่องทางมือถือยังไม่พร้อม ตรวจสอบการตั้งค่าข้อ 4', 'error'); return; }
   const base = new URL('viewer.html', location.href).href;
   const url = relay.viewerUrl(base);
   $('#shareUrl').value = url;
@@ -401,34 +361,9 @@ function openShare() {
   qr.addData(url); qr.make();
   $('#qrBox').innerHTML = qr.createSvgTag({ cellSize: 6, margin: 2, scalable: true });
   $('#shareNote').textContent = relay.kind === 'azure'
-    ? 'ลิงก์นี้ใช้ได้ 12 ชั่วโมง ดูได้อย่างเดียว ส่งข้อความเข้าห้องไม่ได้'
-    : 'ห้องนี้ทำงานตราบที่หน้านี้ยังเปิดอยู่ หากเครือข่ายบริษัทบล็อก WebRTC ให้ใช้ Azure Web PubSub';
+    ? 'ดูได้อย่างเดียว เห็นเฉพาะคำแปลสดตั้งแต่เวลาที่เข้า ไม่มีการบันทึก'
+    : 'เห็นเฉพาะคำแปลสดตั้งแต่เวลาที่เข้า ไม่มีการบันทึก · ถ้าเครือข่ายบริษัทบล็อก PeerJS ให้ใช้ Azure Web PubSub';
   $('#shareModal').classList.remove('hidden');
-}
-
-/* ------------------------------------------------------------------ export */
-function download(name, text, type) {
-  const a = document.createElement('a');
-  a.href = URL.createObjectURL(new Blob([text], { type }));
-  a.download = name; a.click();
-  setTimeout(() => URL.revokeObjectURL(a.href), 2000);
-}
-const stamp = () => new Date().toISOString().slice(0, 16).replace(/[:T]/g, '-');
-const tstr = (ts) => new Date(ts).toLocaleTimeString('th-TH', { hour12: false });
-
-function exportCsv() {
-  const finals = segs.filter(s => s.final);
-  const cols = S.targets;
-  const q = (v) => `"${String(v ?? '').replace(/"/g, '""')}"`;
-  const rows = [['Time', 'Source', ...cols.map(c => byCode[c].name)].map(q).join(',')];
-  for (const s of finals) rows.push([tstr(s.ts), s.src.toUpperCase(), ...cols.map(c => s.tr[c])].map(q).join(','));
-  download(`meeting-transcript-${stamp()}.csv`, '﻿' + rows.join('\r\n'), 'text/csv;charset=utf-8');
-}
-function exportTxt() {
-  const finals = segs.filter(s => s.final);
-  const out = finals.map(s => [`[${tstr(s.ts)}] (${s.src.toUpperCase()}) ${s.text}`,
-    ...S.targets.filter(c => c !== s.src).map(c => `    ${c.toUpperCase()}: ${s.tr[c] ?? ''}`)].join('\n'));
-  download(`meeting-transcript-${stamp()}.txt`, out.join('\n\n'), 'text/plain;charset=utf-8');
 }
 
 /* ------------------------------------------------------------------ wiring */
@@ -438,11 +373,7 @@ function openSettings(force) {
 }
 
 function setSpeakLang(l) {
-  if (S.engine === 'azure') {
-    if (S.sourceMode === 'auto') return;
-    S.sourceMode = l; $('#sourceMode').value = l; save(); syncVisibility(); warnRestart(); return;
-  }
-  S.freeLang = l; save(); syncVisibility();
+  S.speakLang = l; save(); syncVisibility();
   if (engine && engine.setLang) engine.setLang(l);
 }
 
@@ -469,27 +400,23 @@ function wire() {
   $$('[data-close]').forEach(b => b.onclick = () => b.closest('.modal').classList.add('hidden'));
   $('#shareModal').addEventListener('click', (e) => { if (e.target.id === 'shareModal') e.target.classList.add('hidden'); });
   $('#btnCopy').onclick = async () => { try { await navigator.clipboard.writeText($('#shareUrl').value); $('#btnCopy').textContent = 'Copied'; setTimeout(() => $('#btnCopy').textContent = 'Copy', 1500); } catch {} };
-  $('#btnCsv').onclick = exportCsv;
-  $('#btnTxt').onclick = exportTxt;
-  $('#btnClear').onclick = () => { segs.length = 0; segMap.clear(); render(); relay && relay.send({ t: 'clear' }); };
+  $('#btnClear').onclick = clearAll;
   window.addEventListener('beforeunload', (e) => { if (running) { e.preventDefault(); e.returnValue = ''; } });
+  window.addEventListener('pagehide', () => { segs.length = 0; segMap.clear(); });
 }
 
 function showServer() {
   const yes = (b) => b ? 'พร้อม' : 'ไม่ได้ตั้งค่า';
   $('#secServer').classList.remove('hidden');
   $('#serverList').innerHTML = `
-    <li>Azure Speech (โหมด Azure): <b>${yes(SERVER.speech)}</b></li>
-    <li>Azure Translator (โหมดฟรี): <b>${yes(SERVER.translator)}</b></li>
-    <li>Azure Web PubSub (มือถือ): <b>${yes(SERVER.pubsub)}</b></li>`;
+    <li>Azure Translator (แปลภาษา): <b>${yes(SERVER.translator)}</b></li>
+    <li>Azure Web PubSub (ส่งไปมือถือ): <b>${yes(SERVER.pubsub)}</b></li>`;
   $('#pinRow').classList.toggle('hidden', !SERVER.pinRequired);
   $('#optTrServer').hidden = !SERVER.translator;
   if (FIRST_RUN) {
-    if (SERVER.speech) S.engine = 'azure';
     if (SERVER.translator) S.translator = 'server';
     if (SERVER.pubsub) S.relay = 'azure';
     save();
-    $$('input[name=engine]').forEach(r => r.checked = r.value === S.engine);
     $('#translator').value = S.translator;
     $('#relay').value = S.relay;
   }
@@ -501,7 +428,6 @@ bindForm();
 wire();
 syncVisibility();
 applyDisplay();
-fillMics();
 (async () => {
   SERVER = await detectServer();
   if (SERVER) showServer();
@@ -509,6 +435,6 @@ fillMics();
   syncVisibility();
   restartRelay();
   if (DEMO) status('Demo mode: กด เริ่มแปล เพื่อดูตัวอย่าง (ไม่ใช้ไมค์)', 'info');
+  else if (!webSpeechSupported()) status('เบราว์เซอร์นี้ไม่รองรับการฟังเสียง กรุณาใช้ Google Chrome หรือ Microsoft Edge', 'warn');
   else if (SERVER) status('เชื่อมต่อ server บริษัทแล้ว พร้อมใช้งาน', 'ok');
-  else if (!webSpeechSupported() && S.engine === 'free') status('เบราว์เซอร์นี้ไม่รองรับโหมดฟรี กรุณาใช้ Chrome หรือ Edge หรือเปลี่ยนเป็นโหมด Azure', 'warn');
 })();

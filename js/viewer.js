@@ -2,7 +2,8 @@ import { LANGS, byCode } from './langs.js';
 import { createViewerRelay } from './relay.js';
 
 const $ = (s) => document.querySelector(s);
-const STORE = 'lmt.viewer.v1';
+const STORE = 'lmt.viewer.v1'; // display preferences only, never captions
+const MAX_KEEP = 30;          // captions held in memory / on screen
 
 const T = {
   en: { choose: 'Choose your language', original: 'Original', speak: 'Read aloud', waiting: 'Waiting for captions…', latest: 'Latest ↓', novoice: 'No voice for this language on this device' },
@@ -101,11 +102,13 @@ function upsert(seg) {
   if (!s) {
     s = { ...seg, tr: { ...(seg.tr || {}) } };
     segMap.set(s.id, s);
-    // keep chronological order
-    let i = segs.length;
-    while (i > 0 && segs[i - 1].ts > s.ts) i--;
-    segs.splice(i, 0, s);
-    if (segs.length > 300) segMap.delete(segs.shift().id);
+    segs.push(s);
+    // Live only: keep just the most recent lines in memory and on screen.
+    while (segs.length > MAX_KEEP) {
+      const old = segs.shift();
+      segMap.delete(old.id); spoken.delete(old.id);
+      document.querySelector(`.vseg[data-id="${CSS.escape(old.id)}"]`)?.remove();
+    }
   } else {
     Object.assign(s, { src: seg.src, text: seg.text, final: seg.final || s.final });
     s.tr = { ...s.tr, ...(seg.tr || {}) };
@@ -117,11 +120,6 @@ function onMessage(m) {
   if (!m || typeof m !== 'object') return;
   if (m.t === 'meta' && Array.isArray(m.langs)) { available = m.langs; return; }
   if (m.t === 'clear') { segs.length = 0; segMap.clear(); renderAll(); return; }
-  if (m.t === 'history' && Array.isArray(m.segs)) {
-    m.segs.forEach(s => { const x = upsert(s); spoken.add(x.id); });
-    renderAll();
-    return;
-  }
   if (m.t === 'seg' && m.seg) {
     const s = upsert(m.seg);
     renderOne(s);
@@ -177,3 +175,5 @@ function boot() {
   }
 }
 boot();
+
+window.addEventListener('pagehide', () => { segs.length = 0; segMap.clear(); });

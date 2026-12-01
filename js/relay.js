@@ -47,7 +47,7 @@ async function webPubSubUrl({ endpoint, key }, hub, roles, hours, sub) {
 /**
  * @param {'peer'|'azure'} kind
  * @param {{room:string, azureConn?:string, azureHub?:string}} cfg
- * @param {{onStatus:Function, onViewers:Function, getHistory:()=>any[]}} cb
+ * @param {{onStatus:Function, onViewers:Function, getMeta:()=>object}} cb
  */
 export async function createHostRelay(kind, cfg, cb) {
   return kind === 'azure' ? azureHost(cfg, cb) : peerHost(cfg, cb);
@@ -64,7 +64,7 @@ function peerHost(cfg, cb) {
   peer.on('connection', (conn) => {
     conn.on('open', () => {
       conns.add(conn); count();
-      conn.send({ t: 'history', segs: cb.getHistory() });
+      conn.send(cb.getMeta()); // live only: no history is sent
     });
     conn.on('close', () => { conns.delete(conn); count(); });
     conn.on('error', () => { conns.delete(conn); count(); });
@@ -122,7 +122,7 @@ async function azureHost(cfg, cb) {
       let m; try { m = JSON.parse(ev.data); } catch { return; }
       if (m.type === 'message' && m.group === ctl && m.data && m.data.t === 'hello') {
         hellos++; cb.onViewers(hellos, true);
-        out({ t: 'history', segs: cb.getHistory() });
+        out(cb.getMeta()); // live only: no history is sent
       }
       if (m.type === 'ack' && m.success === false && m.error) cb.onStatus(`Web PubSub: ${m.error.name} ${m.error.message || ''}`, 'warn');
     };
