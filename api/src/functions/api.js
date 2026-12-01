@@ -16,16 +16,6 @@ app.http('config', {
   handler: async () => json(200, lib.config()),
 });
 
-// GET /api/speech-token : 10-minute Speech token for the host page (PIN)
-app.http('speechToken', {
-  methods: ['GET'], authLevel: 'anonymous', route: 'speech-token',
-  handler: (req) => guard(async () => {
-    if (!lib.config().speech) return json(404, { error: 'Speech not configured' });
-    if (!pinOk(req)) return json(401, { error: 'bad pin' });
-    return json(200, await lib.speechToken());
-  }),
-});
-
 // GET /api/pubsub?role=host|viewer&room=ABC123 : Web PubSub client URL (host needs PIN)
 app.http('pubsub', {
   methods: ['GET'], authLevel: 'anonymous', route: 'pubsub',
@@ -37,7 +27,7 @@ app.http('pubsub', {
   }),
 });
 
-// POST /api/translate {text, from, to[]} : Azure Translator proxy for free mode (PIN)
+// POST /api/translate {text, from, to[]} : Azure Translator proxy (PIN). Text is not logged or stored.
 app.http('translate', {
   methods: ['POST'], authLevel: 'anonymous', route: 'translate',
   handler: (req) => guard(async () => {
