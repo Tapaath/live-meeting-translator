@@ -1,5 +1,6 @@
 // Shared logic for the token service. Keys are read from environment variables
 // (Azure Static Web Apps > Settings > Environment variables) and never sent to the browser.
+// Live only: nothing here logs or stores the text being translated.
 const crypto = require('crypto');
 
 const env = (n) => (process.env[n] || '').trim();
@@ -9,7 +10,6 @@ const HUB = () => (env('PUBSUB_HUB') || 'livetranslate').replace(/[^A-Za-z0-9_]/
 function config() {
   return {
     app: 'lmt',
-    speech: !!(env('SPEECH_KEY') && env('SPEECH_REGION')),
     translator: !!env('TRANSLATOR_KEY'),
     pubsub: !!env('PUBSUB_CONNECTION_STRING'),
     pinRequired: !!env('HOST_PIN'),
@@ -23,16 +23,6 @@ function checkPin(getHeader) {
   const a = Buffer.from(String(getHeader('x-host-pin') || ''));
   const b = Buffer.from(pin);
   return a.length === b.length && crypto.timingSafeEqual(a, b);
-}
-
-/** 10-minute Azure Speech authorization token. */
-async function speechToken() {
-  const region = env('SPEECH_REGION');
-  const r = await fetch(`https://${region}.api.cognitive.microsoft.com/sts/v1.0/issueToken`, {
-    method: 'POST', headers: { 'Ocp-Apim-Subscription-Key': env('SPEECH_KEY'), 'Content-Length': '0' },
-  });
-  if (!r.ok) throw new Error(`Speech token HTTP ${r.status}`);
-  return { token: await r.text(), region };
 }
 
 function parseConnectionString(cs) {
@@ -89,4 +79,4 @@ async function translate(body) {
   return { translations: j[0].translations };
 }
 
-module.exports = { config, checkPin, speechToken, pubsubUrl, translate, signJwt };
+module.exports = { config, checkPin, pubsubUrl, translate, signJwt };
