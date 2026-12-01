@@ -2,8 +2,6 @@
   "IsEncrypted": false,
   "Values": {
     "FUNCTIONS_WORKER_RUNTIME": "node",
-    "SPEECH_KEY": "",
-    "SPEECH_REGION": "southeastasia",
     "TRANSLATOR_KEY": "",
     "TRANSLATOR_REGION": "southeastasia",
     "PUBSUB_CONNECTION_STRING": "",
