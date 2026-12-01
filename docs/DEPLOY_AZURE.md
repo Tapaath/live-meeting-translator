@@ -6,7 +6,7 @@
 2. **โค้ดและข้อมูลอยู่ใน Azure subscription ของบริษัท** ไม่ต้องเปิด repo สาธารณะ
 3. **ล็อกให้เข้าได้เฉพาะบัญชี Thai Wah** (Entra ID) ได้ถ้าต้องการ
 
-โปรเจกต์นี้มีโฟลเดอร์ `api/` (Azure Functions) ที่ทำหน้าที่ออก token อายุสั้นให้หน้าเว็บอยู่แล้ว เมื่อ deploy บน Static Web Apps หน้าเว็บจะตรวจเจอ server เองอัตโนมัติ
+โปรเจกต์นี้มีโฟลเดอร์ `api/` (Azure Functions) ที่ออก URL ห้อง Web PubSub และส่งต่อคำขอแปลไป Azure Translator โดยไม่บันทึกข้อความใด ๆ เมื่อ deploy บน Static Web Apps หน้าเว็บจะตรวจเจอ server เองอัตโนมัติ
 ไฟล์ชุดเดียวกันนี้ยังใช้กับ GitHub Pages ได้เหมือนเดิม (ถ้าไม่มี `api/` ระบบจะกลับไปใช้ key ที่กรอกใน browser)
 
 ---
@@ -17,12 +17,12 @@
 ผู้จัดประชุม (Edge/Chrome)                     Azure (subscription บริษัท)
 ┌─────────────────────────┐   PIN    ┌────────────────────────────────────┐
 │ index.html  ห้องควบคุม  │ ───────▶ │ Static Web App                     │
-│                         │ ◀─────── │   /api/speech-token  (token 10 นาที)│
-│                         │  token   │   /api/pubsub        (URL ห้อง)     │
-└───────────┬─────────────┘          │   /api/translate     (โหมดฟรี)     │
-            │ เสียง                   │   Environment variables = keys     │
-            ▼                         └────────────────────────────────────┘
-      Azure AI Speech ──▶ คำแปล ──▶ Azure Web PubSub ──▶ มือถือผู้เข้าประชุม (viewer.html)
+│ ฟังเสียงด้วย Chrome/Edge │ ◀─────── │   /api/translate  (แปล ไม่บันทึก)  │
+│                         │          │   /api/pubsub     (URL ห้อง)       │
+└───────────┬─────────────┘          │   Environment variables = keys     │
+            │ คำแปลสด                 └────────────────────────────────────┘
+            ▼
+      Azure Web PubSub ──▶ มือถือผู้เข้าประชุม (viewer.html)
 ```
 
 ---
@@ -32,9 +32,8 @@
 | รายการ | Tier แนะนำ | หมายเหตุ |
 |---|---|---|
 | Resource group เช่น `rg-tw-live-translate` | - | Region: Southeast Asia |
-| **Azure AI Speech** | S0 (หรือ F0 ทดลอง) | ดู [AZURE_SETUP.md](AZURE_SETUP.md) ข้อ 1 |
-| **Azure Web PubSub** | Free_F1 (ทดลอง) / Standard_S1 | ข้อ 3 |
-| Azure AI Translator (ถ้าใช้โหมดฟรี) | F0 | ข้อ 2 |
+| **Azure Web PubSub** | Free_F1 (ทดลอง) / Standard_S1 | ดู [AZURE_SETUP.md](AZURE_SETUP.md) ข้อ 2 |
+| **Azure AI Translator** | F0 / S1 | ข้อ 1 |
 | **Azure Static Web Apps** | Free (หรือ Standard ถ้าต้องล็อกด้วย Entra ID) | ขั้นตอนด้านล่าง |
 | สิทธิ์ Contributor ใน resource group ให้ผู้ดูแลระบบนี้ | - | หรือให้ IT เป็นคน deploy |
 
@@ -59,17 +58,15 @@ Static Web App → **Settings → Environment variables** → Production → เ
 
 | Name | Value |
 |---|---|
-| `SPEECH_KEY` | KEY 1 ของ Azure AI Speech |
-| `SPEECH_REGION` | `southeastasia` |
 | `PUBSUB_CONNECTION_STRING` | Connection string ของ Web PubSub |
 | `PUBSUB_HUB` | `livetranslate` |
 | `HOST_PIN` | PIN สำหรับผู้จัดประชุม เช่น 6 หลัก (**ควรตั้งเสมอ**) |
-| `TRANSLATOR_KEY` | (ถ้ามี) KEY 1 ของ Translator |
-| `TRANSLATOR_REGION` | (ถ้ามี) `southeastasia` |
+| `TRANSLATOR_KEY` | KEY 1 ของ Translator |
+| `TRANSLATOR_REGION` | `southeastasia` |
 
 ตัวไหนไม่ใส่ ฟีเจอร์นั้นจะกลับไปให้กรอกในหน้าเว็บแทน
 
-**ทำไมต้องมี PIN:** ถ้าไม่มี PIN ใครที่รู้ URL ก็ขอ Speech token ไปใช้ได้ ซึ่งกินโควตาและค่าใช้จ่ายของบริษัท ส่วนมือถือผู้เข้าประชุมไม่ต้องใช้ PIN และทำได้แค่ดูห้องเท่านั้น
+**ทำไมต้องมี PIN:** ถ้าไม่มี PIN ใครที่รู้ URL ก็ใช้ Translator ของบริษัทได้ ซึ่งกินโควตาและค่าใช้จ่าย ส่วนมือถือผู้เข้าประชุมไม่ต้องใช้ PIN และทำได้แค่ดูห้องเท่านั้น
 
 ## ขั้นตอนที่ 3: Deploy ไฟล์ขึ้นไป (ไม่ใช้ GitHub)
 
@@ -89,7 +86,7 @@ npx @azure/static-web-apps-cli deploy ./ --api-location ./api --api-language nod
 ## ขั้นตอนที่ 4: ทดสอบ
 
 1. เปิด `https://<your-app>.azurestaticapps.net/?demo=1` → ใส่ PIN → กด **มือถือ / QR** → สแกนด้วยมือถือ → กด **เริ่มแปล** ต้องเห็นคำแปลตัวอย่างบนมือถือ
-2. เปิด `https://<your-app>.azurestaticapps.net/` (ไม่มี demo) → ใส่ PIN → **เริ่มแปล** → พูดทดสอบทั้งไทยและอังกฤษ
+2. เปิด `https://<your-app>.azurestaticapps.net/` (ไม่มี demo) → ใส่ PIN → **เริ่มแปล** → พูดทดสอบ สลับปุ่ม ไทย / English
 
 ---
 
@@ -137,9 +134,9 @@ npx @azure/static-web-apps-cli deploy ./ --api-location ./api --api-language nod
 
 ## ใช้ร่วมกับ Teams / SharePoint
 
-- **ห้องควบคุม** ให้เปิดใน **Edge หรือ Chrome** โดยตรง อย่าเปิดเป็นแท็บใน Teams เพราะ Teams desktop มักไม่ให้สิทธิ์ไมโครโฟนและการแชร์เสียงกับเว็บในแท็บ
+- **ห้องควบคุม** ให้เปิดใน **Edge หรือ Chrome** โดยตรง อย่าเปิดเป็นแท็บใน Teams เพราะ Teams desktop มักไม่ให้สิทธิ์ไมโครโฟนกับเว็บในแท็บ
 - **ลิงก์มือถือ (viewer)** โพสต์ใน chat ของ meeting หรือเพิ่มเป็นแท็บ **Website** ใน Teams channel ได้
-- **ประชุม Teams ออนไลน์:** เปิด Teams บนเว็บ (teams.microsoft.com) ใน Edge แล้วเลือกแหล่งเสียง "เสียงประชุมออนไลน์" แชร์แท็บนั้นพร้อมเสียง
+- **ประชุม Teams ออนไลน์:** ระบบรับเสียงจากไมโครโฟนเท่านั้น ให้เปิดเสียง Teams ออกลำโพงใกล้ไมค์ หรือให้ IT ติดตั้ง virtual audio cable
 - **SharePoint:** ใช้ทำหน้าลิงก์หรือปุ่มไปยังระบบได้ แต่ **ใช้ host ตัวระบบไม่ได้** เพราะ SharePoint Online ไม่รันไฟล์ HTML/JavaScript ที่อัปโหลด (ไฟล์จะถูกดาวน์โหลดแทนการเปิด)
 
 ## ทางเลือกอื่นใน Microsoft ที่พิจารณาแล้ว
@@ -150,5 +147,5 @@ npx @azure/static-web-apps-cli deploy ./ --api-location ./api --api-language nod
 | Azure Storage static website | ได้ แต่ไม่แนะนำ | ไม่มี API ต้องกรอก key ใน browser เหมือน GitHub Pages |
 | Azure App Service | ได้ | เกินความจำเป็น และมีค่าใช้จ่ายรายเดือน |
 | SharePoint Online | ไม่ได้ | ไม่รัน HTML/JS ที่อัปโหลด |
-| Power Apps / Power Pages | ไม่เหมาะ | ไม่รองรับการส่งเสียงแบบ stream แบบต่อเนื่องไป Speech |
+| Power Apps / Power Pages | ไม่เหมาะ | ไม่รองรับ speech recognition แบบต่อเนื่อง |
 | Teams Premium (live translated captions) | ได้ เฉพาะประชุม Teams | ไม่ต้องสร้างอะไร แต่ต้องมี license และไม่ครอบคลุมประชุมในห้องที่ไม่ได้เปิด Teams |

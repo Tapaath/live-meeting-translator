@@ -84,7 +84,7 @@
    (ดูความคืบหน้าได้ที่แท็บ **Actions** งานชื่อ *pages build and deployment* ต้องเป็นเครื่องหมายถูกสีเขียว)
 5. ทดสอบ
    - เปิด `https://<username>.github.io/live-meeting-translator/?demo=1` → กด **เริ่มแปล** ต้องเห็นคำแปลตัวอย่าง
-   - ตั้งค่าข้อ 5 เลือก **PeerJS** → กด **มือถือ / QR** → สแกนด้วยมือถือ ต้องเห็นคำแปลบนมือถือ
+   - ตั้งค่าข้อ 4 เลือกช่องทางมือถือ (Azure Web PubSub หรือ PeerJS) → กด **มือถือ / QR** → สแกนด้วยมือถือ ต้องเห็นคำแปลบนมือถือ
    - เปิดลิงก์ปกติ (ไม่มี `?demo=1`) → กด **เริ่มแปล** → อนุญาตไมค์ → ลองพูด
 
 **ลิงก์ที่ใช้งาน**
@@ -98,7 +98,7 @@
 
 ## ส่วนที่ 4B: Azure Static Web Apps ต่อกับ GitHub
 
-ทำส่วนนี้แทน 4A เมื่อ IT สร้าง Azure AI Speech และ Web PubSub ให้แล้ว (ดู [AZURE_SETUP.md](AZURE_SETUP.md))
+ทำส่วนนี้แทน 4A เมื่อ IT สร้าง Azure Web PubSub และ Azure Translator ให้แล้ว (ดู [AZURE_SETUP.md](AZURE_SETUP.md))
 
 1. Azure Portal → **Create a resource** → **Static Web App** → **Create**
 2. ตั้งค่า
