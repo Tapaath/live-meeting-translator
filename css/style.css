@@ -121,6 +121,8 @@ body.settings-closed .settings { display: none; }
 .server-card { margin-top: 10px; padding: 12px; border-radius: var(--r-lg); background: var(--tw-sky-soft); border: 1.5px solid var(--tw-cyan); box-shadow: inset 4px 0 0 var(--tw-cyan); font-size: 13px; }
 .server-card b { color: var(--tw-navy); }
 .server-card ul { margin: 6px 0 0; padding-left: 18px; }
+.privacy-card { margin: 12px 0 4px; padding: 10px 12px; border-radius: var(--r-lg); background: var(--tw-navy); color: #fff; font-size: 12px; line-height: 1.55; box-shadow: inset 4px 0 0 var(--tw-cyan); }
+.privacy-card b { display: block; color: var(--tw-sky); font-size: 13px; font-weight: 600; margin-bottom: 2px; }
 .managed-note { font-size: 12px; color: var(--tw-cyan-deep); font-weight: 500; margin-top: 8px; }
 
 /* ---------------------------------------------------------------- stage / captions */
