@@ -8,6 +8,9 @@ import { api } from './server.js';
 
 const PEER_PREFIX = 'lmt-thaiwah-';
 // Optional: point to your own PeerServer, e.g. window.LMT_PEER_OPTS = { host: 'peer.example.com', port: 443, path: '/' }
+// PeerJS cannot reach its signalling server (usually a company firewall)
+const BLOCKED = ['network', 'server-error', 'socket-error', 'socket-closed'];
+const BLOCKED_MSG = 'เครือข่ายนี้เชื่อมต่อ PeerJS ไม่ได้ (firewall บล็อก) ใช้ Azure Web PubSub หรือเปลี่ยนไปใช้ 4G/5G hotspot';
 const peerOpts = () => ({ debug: 1, ...(window.LMT_PEER_OPTS || {}) });
 
 /* ---------------- helpers ---------------- */
@@ -72,6 +75,7 @@ function peerHost(cfg, cb) {
   peer.on('disconnected', () => { if (!closed) setTimeout(() => { try { peer.reconnect(); } catch {} }, 2000); });
   peer.on('error', (err) => {
     if (err.type === 'unavailable-id') cb.onStatus('รหัสห้องนี้ถูกใช้อยู่ กด "New room" เพื่อสร้างห้องใหม่ (Room code in use)', 'error');
+    else if (BLOCKED.includes(err.type)) cb.onStatus(BLOCKED_MSG, 'error');
     else cb.onStatus(`Relay error: ${err.type || err.message}`, 'warn');
   });
 
@@ -183,6 +187,7 @@ function peerViewer(room, cb) {
   peer.on('open', connect);
   peer.on('error', (err) => {
     if (err.type === 'peer-unavailable') cb.onStatus('รอผู้จัดประชุมเริ่มการแปล... (Waiting for host)', 'warn');
+    else if (BLOCKED.includes(err.type)) cb.onStatus('เครือข่ายนี้เชื่อมต่อไม่ได้ ลองปิด Wi-Fi แล้วใช้ 4G/5G (This network blocks the connection. Try mobile data.)', 'error');
     else cb.onStatus(`Connection error: ${err.type}`, 'warn');
     schedule();
   });
