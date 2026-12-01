@@ -1,0 +1,179 @@
+import { LANGS, byCode } from './langs.js';
+import { createViewerRelay } from './relay.js';
+
+const $ = (s) => document.querySelector(s);
+const STORE = 'lmt.viewer.v1';
+
+const T = {
+  en: { choose: 'Choose your language', original: 'Original', speak: 'Read aloud', waiting: 'Waiting for captions…', latest: 'Latest ↓', novoice: 'No voice for this language on this device' },
+  th: { choose: 'เลือกภาษาของคุณ', original: 'ต้นฉบับ', speak: 'อ่านออกเสียง', waiting: 'รอคำบรรยาย…', latest: 'ล่าสุด ↓', novoice: 'อุปกรณ์นี้ไม่มีเสียงอ่านภาษานี้' },
+  vi: { choose: 'Chọn ngôn ngữ của bạn', original: 'Bản gốc', speak: 'Đọc to', waiting: 'Đang chờ phụ đề…', latest: 'Mới nhất ↓', novoice: 'Thiết bị không có giọng đọc cho ngôn ngữ này' },
+  zh: { choose: '选择您的语言', original: '原文', speak: '朗读', waiting: '等待字幕…', latest: '最新 ↓', novoice: '此设备没有该语言的语音' },
+  km: { choose: 'ជ្រើសរើសភាសារបស់អ្នក', original: 'អត្ថបទដើម', speak: 'អានឮៗ', waiting: 'កំពុងរង់ចាំអក្សររត់…', latest: 'ថ្មីបំផុត ↓', novoice: 'ឧបករណ៍នេះមិនមានសំឡេងសម្រាប់ភាសានេះទេ' },
+  id: { choose: 'Pilih bahasa Anda', original: 'Asli', speak: 'Bacakan', waiting: 'Menunggu teks…', latest: 'Terbaru ↓', novoice: 'Tidak ada suara untuk bahasa ini di perangkat ini' },
+  my: { choose: 'သင့်ဘာသာစကားကို ရွေးပါ', original: 'မူရင်း', speak: 'အသံဖြင့်ဖတ်ရန်', waiting: 'စာတန်းကို စောင့်နေသည်…', latest: 'နောက်ဆုံး ↓', novoice: 'ဤစက်တွင် ဤဘာသာအတွက် အသံမရှိပါ' },
+};
+
+const P = { lang: '', orig: false, speak: false, size: 26, theme: 'dark', ...JSON.parse(localStorage.getItem(STORE) || '{}') };
+const save = () => localStorage.setItem(STORE, JSON.stringify(P));
+const t = (k) => (T[P.lang] || T.en)[k];
+
+const segs = [];
+const segMap = new Map();
+let available = null; // languages the host is translating into
+let follow = true;
+
+const esc = (s) => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+
+/* ------------------------------------------------ picker */
+function showPicker() {
+  const langs = LANGS.filter(l => !available || available.includes(l.code));
+  $('#vPickTitle').innerHTML = esc(t('choose')) + (P.lang && P.lang !== 'en' ? '<br><small>Choose your language</small>' : '');
+  $('#vPickGrid').innerHTML = langs.map(l => `<button data-l="${l.code}" class="${l.code === P.lang ? 'active' : ''}" lang="${l.google}"><b>${l.native}</b><small>${l.name}</small></button>`).join('');
+  $('#vPickGrid').querySelectorAll('button').forEach(b => b.onclick = () => {
+    P.lang = b.dataset.l; save(); $('#vPicker').classList.add('hidden'); applyUi(); renderAll();
+  });
+  $('#vPicker').classList.remove('hidden');
+}
+
+/* ------------------------------------------------ ui */
+function applyUi() {
+  const l = byCode[P.lang];
+  document.documentElement.lang = l ? l.google : 'en';
+  $('#vLangBtn').textContent = l ? `${l.native} ▾` : '…';
+  $('#vOrig').textContent = t('original');
+  $('#vOrig').classList.toggle('on', P.orig);
+  $('#vSpeak').textContent = t('speak');
+  $('#vSpeak').classList.toggle('on', P.speak);
+  $('#vWaiting').textContent = t('waiting');
+  $('#vLatest').textContent = t('latest');
+  document.documentElement.style.setProperty('--v-size', P.size + 'px');
+  document.body.classList.toggle('theme-dark', P.theme !== 'light');
+  document.body.classList.toggle('theme-light', P.theme === 'light');
+}
+
+function segHtml(s) {
+  const main = s.tr && s.tr[P.lang];
+  const body = main ? esc(main) : '<span class="typing"><i></i><i></i><i></i></span>';
+  const orig = P.orig && s.src !== P.lang
+    ? `<div class="vorig"><span class="srctag">${byCode[s.src]?.flag || s.src}</span>${esc(s.text)}</div>` : '';
+  return `<article class="vseg ${s.final ? '' : 'interim'}" data-id="${s.id}" lang="${byCode[P.lang]?.google || ''}"><div class="vmain">${body}</div>${orig}</article>`;
+}
+
+function renderAll() {
+  const list = $('#vList');
+  list.querySelectorAll('.vseg').forEach(n => n.remove());
+  list.insertAdjacentHTML('beforeend', segs.map(segHtml).join(''));
+  $('#vWaiting').classList.toggle('hidden', segs.length > 0);
+  scrollEnd();
+}
+
+function renderOne(s) {
+  const el = document.querySelector(`.vseg[data-id="${CSS.escape(s.id)}"]`);
+  const html = segHtml(s);
+  if (el) el.outerHTML = html; else $('#vList').insertAdjacentHTML('beforeend', html);
+  $('#vWaiting').classList.add('hidden');
+  scrollEnd();
+}
+
+function scrollEnd() {
+  if (follow) window.scrollTo({ top: document.body.scrollHeight, behavior: 'smooth' });
+}
+
+/* ------------------------------------------------ speech */
+const spoken = new Set();
+function speak(s) {
+  if (!P.speak || !s.final || spoken.has(s.id)) return;
+  const text = s.tr && s.tr[P.lang];
+  if (!text) return;
+  spoken.add(s.id);
+  const u = new SpeechSynthesisUtterance(text);
+  const tag = byCode[P.lang].tts;
+  u.lang = tag;
+  const v = speechSynthesis.getVoices().find(v => v.lang.toLowerCase().startsWith(tag));
+  if (v) u.voice = v;
+  speechSynthesis.speak(u);
+}
+
+/* ------------------------------------------------ messages */
+function upsert(seg) {
+  let s = segMap.get(seg.id);
+  if (!s) {
+    s = { ...seg, tr: { ...(seg.tr || {}) } };
+    segMap.set(s.id, s);
+    // keep chronological order
+    let i = segs.length;
+    while (i > 0 && segs[i - 1].ts > s.ts) i--;
+    segs.splice(i, 0, s);
+    if (segs.length > 300) segMap.delete(segs.shift().id);
+  } else {
+    Object.assign(s, { src: seg.src, text: seg.text, final: seg.final || s.final });
+    s.tr = { ...s.tr, ...(seg.tr || {}) };
+  }
+  return s;
+}
+
+function onMessage(m) {
+  if (!m || typeof m !== 'object') return;
+  if (m.t === 'meta' && Array.isArray(m.langs)) { available = m.langs; return; }
+  if (m.t === 'clear') { segs.length = 0; segMap.clear(); renderAll(); return; }
+  if (m.t === 'history' && Array.isArray(m.segs)) {
+    m.segs.forEach(s => { const x = upsert(s); spoken.add(x.id); });
+    renderAll();
+    return;
+  }
+  if (m.t === 'seg' && m.seg) {
+    const s = upsert(m.seg);
+    renderOne(s);
+    speak(s);
+  }
+}
+
+/* ------------------------------------------------ boot */
+function boot() {
+  applyUi();
+  $('#vLangBtn').onclick = showPicker;
+  $('#vOrig').onclick = () => { P.orig = !P.orig; save(); applyUi(); renderAll(); };
+  $('#vSpeak').onclick = () => {
+    P.speak = !P.speak; save(); applyUi();
+    if (P.speak) {
+      // iOS needs a user gesture to unlock speech
+      speechSynthesis.speak(new SpeechSynthesisUtterance(''));
+      const tag = byCode[P.lang]?.tts;
+      setTimeout(() => {
+        if (!speechSynthesis.getVoices().some(v => v.lang.toLowerCase().startsWith(tag))) {
+          $('#vStatus').textContent = t('novoice');
+        }
+      }, 500);
+    } else speechSynthesis.cancel();
+  };
+  $('#vTheme').onclick = () => { P.theme = P.theme === 'light' ? 'dark' : 'light'; save(); applyUi(); };
+  $('#vSmaller').onclick = () => { P.size = Math.max(16, P.size - 2); save(); applyUi(); };
+  $('#vBigger').onclick = () => { P.size = Math.min(56, P.size + 2); save(); applyUi(); };
+  $('#vLatest').onclick = () => { follow = true; $('#vLatest').classList.add('hidden'); scrollEnd(); };
+  window.addEventListener('scroll', () => {
+    const atEnd = window.innerHeight + window.scrollY >= document.body.scrollHeight - 80;
+    follow = atEnd;
+    $('#vLatest').classList.toggle('hidden', atEnd);
+  }, { passive: true });
+
+  if (!P.lang) {
+    const nav = (navigator.language || 'en').slice(0, 2).toLowerCase();
+    P.lang = byCode[nav] ? nav : '';
+    showPicker();
+  }
+
+  try {
+    createViewerRelay(new URLSearchParams(location.search), {
+      onMessage,
+      onStatus: (msg, level) => {
+        $('#vDot').className = 'sdot ' + level;
+        $('#vStatus').textContent = level === 'ok' ? '' : msg;
+      },
+    });
+  } catch (e) {
+    $('#vDot').className = 'sdot error';
+    $('#vStatus').textContent = e.message;
+  }
+}
+boot();
