@@ -1,0 +1,16 @@
+{
+  "platform": {
+    "apiRuntime": "node:20"
+  },
+  "globalHeaders": {
+    "Permissions-Policy": "microphone=(self), display-capture=(self)",
+    "Referrer-Policy": "same-origin",
+    "X-Content-Type-Options": "nosniff"
+  },
+  "routes": [
+    { "route": "/api/*", "headers": { "Cache-Control": "no-store" } }
+  ],
+  "mimeTypes": {
+    ".json": "application/json"
+  }
+}

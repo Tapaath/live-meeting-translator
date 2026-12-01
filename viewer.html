@@ -1,0 +1,43 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#201060">
+  <title>Live Translation</title>
+  <link rel="icon" type="image/png" href="assets/tw-mark.png">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Prompt:wght@300;400;500;600;700&family=Noto+Sans+Khmer:wght@400;500;600&family=Noto+Sans+Myanmar:wght@400;500;600&family=Noto+Sans+SC:wght@400;500;600&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="css/style.css">
+</head>
+<body class="viewer theme-dark">
+
+<header class="vbar">
+  <span class="hex-tile"><img src="assets/tw-mark.png" alt="Thai Wah"></span>
+  <span id="vDot" class="sdot warn"></span>
+  <button id="vLangBtn" class="vlang"></button>
+  <span class="grow"></span>
+  <button id="vOrig" class="chip"></button>
+  <button id="vSpeak" class="chip"></button>
+  <button id="vTheme" class="chip" aria-label="theme" title="Light / Dark"><span class="hexhalf"></span></button>
+  <button id="vSmaller" class="chip" aria-label="smaller">A−</button>
+  <button id="vBigger" class="chip" aria-label="bigger">A+</button>
+</header>
+<div id="vStatus" class="vstatus"></div>
+
+<main id="vList" class="vlist">
+  <p id="vWaiting" class="vwaiting"></p>
+</main>
+<button id="vLatest" class="vlatest hidden"></button>
+
+<div id="vPicker" class="vpicker hidden">
+  <span class="hex-tile"><img src="assets/tw-mark.png" alt="Thai Wah"></span>
+  <h2 id="vPickTitle">Choose your language</h2>
+  <div id="vPickGrid" class="vpick-grid"></div>
+</div>
+
+<script src="vendor/peerjs.min.js"></script>
+<script type="module" src="js/viewer.js"></script>
+</body>
+</html>
