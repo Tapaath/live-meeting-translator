@@ -1,0 +1,11 @@
+{
+  "name": "live-meeting-translator-api",
+  "version": "1.0.0",
+  "description": "Token service for Live Meeting Translator (Azure Static Web Apps managed functions)",
+  "main": "src/functions/*.js",
+  "private": true,
+  "engines": { "node": ">=18" },
+  "dependencies": {
+    "@azure/functions": "^4.5.0"
+  }
+}
