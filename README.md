@@ -23,7 +23,7 @@
 | **แสดงผล 2 แบบ** | (1) **จอเดียว** ขึ้นโปรเจกเตอร์หรือแชร์จอใน Teams เลือกได้ว่าจะโชว์ภาษาไหน · (2) **มือถือรายคน** สแกน QR แล้วเลือกภาษาของตัวเอง |
 | **การฟัง** | Speech recognition ของ Chrome / Edge จากไมโครโฟนของเครื่อง กดเลือกภาษาที่กำลังพูด ไทย / English (คีย์ลัด T / E) |
 | **การแปล** | Google Translate (ฟรี) หรือ Azure AI Translator (Microsoft) |
-| **ส่งไปมือถือ** | Azure Web PubSub (แนะนำ) หรือ PeerJS (ฟรี แต่เครือข่าย Thai Wah บล็อกอยู่) |
+| **ส่งไปมือถือ** | Firebase Realtime Database (ฟรี) · Azure Web PubSub · PeerJS (เครือข่าย Thai Wah บล็อกอยู่) |
 | **อื่น ๆ** | โหมดเต็มจอ, ธีม Navy / Light / พื้นเขียวสำหรับ OBS, มือถืออ่านออกเสียงคำแปลได้ |
 
 ---
@@ -43,7 +43,7 @@
 - ติดตั้ง virtual audio cable (เช่น VB-CABLE) ให้ IT ตั้งเป็นไมโครโฟนเริ่มต้น เสียงจะชัดกว่า
 
 ### มือถือรายคน
-1. ข้อ 4 เลือกช่องทาง **Azure Web PubSub** (ใส่ Connection String หรือใช้ server บริษัท) หรือ **PeerJS**
+1. ข้อ 4 เลือกช่องทาง **Firebase Realtime Database** แล้ววาง Firebase config (วิธีสร้าง: [docs/FIREBASE_SETUP.md](docs/FIREBASE_SETUP.md)) หรือ Azure Web PubSub / PeerJS
 2. กด **มือถือ / QR** ให้ผู้เข้าประชุมสแกน แล้วเลือกภาษาของตัวเอง
 3. หน้าห้องควบคุมต้อง **เปิดค้างไว้** ตลอดการประชุม
 
@@ -57,7 +57,7 @@
 | เก็บ key | กรอกใน browser ของเครื่อง host | ที่ server ผู้จัดประชุมใส่แค่ PIN |
 | คู่มือ | [docs/GITHUB_SETUP.md](docs/GITHUB_SETUP.md) | [docs/DEPLOY_AZURE.md](docs/DEPLOY_AZURE.md) |
 
-วิธีสร้าง Azure Translator และ Web PubSub: [docs/AZURE_SETUP.md](docs/AZURE_SETUP.md)
+วิธีตั้งค่า Firebase (ส่งไปมือถือ): [docs/FIREBASE_SETUP.md](docs/FIREBASE_SETUP.md) · Azure Translator และ Web PubSub: [docs/AZURE_SETUP.md](docs/AZURE_SETUP.md)
 
 ---
 
@@ -67,7 +67,7 @@
 - ใช้ได้เฉพาะ Chrome และ Edge (Safari / Firefox ไม่รองรับ)
 - คุณภาพการแปล **ภาษาเขมรและพม่า** ยังต่ำกว่าภาษาอื่น ประเด็นสำคัญควรมีเอกสารที่คนแปลประกอบ
 - คำบรรยายหน่วงประมาณ 1-3 วินาที และประโยคจะถูกแปลเมื่อผู้พูดเว้นจังหวะ
-- PeerJS ใช้ไม่ได้บนเครือข่าย Thai Wah ปัจจุบัน (ทดสอบแล้ว `0.peerjs.com` ถูกบล็อก) ให้ใช้ Azure Web PubSub
+- PeerJS ใช้ไม่ได้บนเครือข่าย Thai Wah ปัจจุบัน (ทดสอบแล้ว `0.peerjs.com` ถูกบล็อก) ให้ใช้ Firebase หรือ Azure Web PubSub
 
 ---
 
@@ -94,11 +94,11 @@ js/viewer.js             ตรรกะหน้ามือถือ
 js/engine-webspeech.js   ฟังเสียงด้วย speech recognition ของเบราว์เซอร์
 js/engine-demo.js        โหมดสาธิต (?demo=1)
 js/translator.js         แปลข้อความ: Google / Azure Translator
-js/relay.js              ส่งคำแปลสดไปมือถือ: Azure Web PubSub / PeerJS
+js/relay.js              ส่งคำแปลสดไปมือถือ: Firebase / Azure Web PubSub / PeerJS
 js/server.js             ตรวจหาและเรียก server บริษัท (/api)
 js/langs.js              รายการภาษาและรหัสของแต่ละบริการ
 assets/                  โลโก้ Thai Wah
-vendor/                  ไลบรารี (PeerJS, QR) ฝังในโปรเจกต์
+vendor/                  ไลบรารี (Firebase, PeerJS, QR) ฝังในโปรเจกต์
 api/                     Azure Functions: URL Web PubSub, proxy Translator (สำหรับ Azure Static Web Apps)
 staticwebapp.config.json ตั้งค่า Azure Static Web Apps
 docs/                    คู่มือ
@@ -108,4 +108,4 @@ docs/                    คู่มือ
 
 ## License
 
-MIT · Third-party: PeerJS (MIT), qrcode-generator by Kazuhiko Arase (MIT)
+MIT · Third-party: Firebase JS SDK (Apache-2.0), PeerJS (MIT), qrcode-generator by Kazuhiko Arase (MIT)

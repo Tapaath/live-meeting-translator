@@ -106,14 +106,21 @@
       <label>ช่องทาง
         <select id="relay">
           <option value="off">ปิด (แสดงบนจอนี้อย่างเดียว)</option>
-          <option value="azure">Azure Web PubSub · Microsoft (แนะนำ)</option>
-          <option value="peer">PeerJS · ฟรี (เครือข่ายบริษัทอาจบล็อก)</option>
+          <option value="firebase">Firebase Realtime Database · Google (ฟรี)</option>
+          <option value="azure">Azure Web PubSub · Microsoft</option>
+          <option value="peer">PeerJS · ฟรี (เครือข่ายบริษัทบล็อก)</option>
         </select>
       </label>
       <p id="relayManaged" class="managed-note hidden">Azure Web PubSub ตั้งค่าไว้ที่ server บริษัทแล้ว</p>
       <div id="azRelayBox">
         <label>Web PubSub Connection String<input type="password" id="azureConn" autocomplete="off" placeholder="Endpoint=https://...;AccessKey=...;Version=1.0;"></label>
         <label>Hub name<input type="text" id="azureHub" placeholder="livetranslate"></label>
+      </div>
+      <div id="fbBox">
+        <label>Firebase config <small class="muted">วาง firebaseConfig จาก Firebase console ทั้งก้อน</small>
+          <textarea id="firebaseConfig" rows="5" spellcheck="false" placeholder="const firebaseConfig = {&#10;  apiKey: &quot;...&quot;,&#10;  databaseURL: &quot;https://...firebasedatabase.app&quot;,&#10;  ...&#10;};"></textarea>
+        </label>
+        <p class="hint">วิธีสร้าง: docs/FIREBASE_SETUP.md · เก็บเฉพาะบรรทัดล่าสุดชั่วคราว ลบทั้งห้องเมื่อหยุด ล้างหน้าจอ หรือปิดหน้า</p>
       </div>
       <label>รหัสห้อง (Room)
         <div class="row"><input type="text" id="room" readonly><button id="btnNewRoom" class="btn small">New room</button></div>
