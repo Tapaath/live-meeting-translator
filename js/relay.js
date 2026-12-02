@@ -3,6 +3,9 @@
 //           signalling server; the captions travel peer-to-peer.
 //   azure - Azure Web PubSub (Microsoft). Free tier available. The access key never leaves the
 //           host PC: the host signs a short-lived, join-only token that is embedded in the QR link.
+//   firebase - Firebase Realtime Database (Google, free Spark plan). Live only: the host overwrites
+//           a single "latest line" slot, nothing accumulates, and the whole room is deleted when the
+//           host stops, clears or closes the page (onDisconnect).
 
 import { api } from './server.js';
 
@@ -53,7 +56,99 @@ async function webPubSubUrl({ endpoint, key }, hub, roles, hours, sub) {
  * @param {{onStatus:Function, onViewers:Function, getMeta:()=>object}} cb
  */
 export async function createHostRelay(kind, cfg, cb) {
+  if (kind === 'firebase') return firebaseHost(cfg, cb);
   return kind === 'azure' ? azureHost(cfg, cb) : peerHost(cfg, cb);
+}
+
+/* ---------------- Firebase Realtime Database ---------------- */
+
+function loadScript(src) {
+  return new Promise((res, rej) => {
+    if (document.querySelector(`script[data-src="${src}"]`)) return res();
+    const s = document.createElement('script');
+    s.src = src; s.dataset.src = src;
+    s.onload = res; s.onerror = () => rej(new Error('โหลดไลบรารี Firebase ไม่สำเร็จ'));
+    document.head.appendChild(s);
+  });
+}
+async function loadFirebase(withAuth) {
+  await loadScript('vendor/firebase-app-compat.js');
+  await loadScript('vendor/firebase-database-compat.js');
+  if (withAuth) await loadScript('vendor/firebase-auth-compat.js');
+}
+
+/** Accepts the firebaseConfig snippet copied from the Firebase console (JS object or JSON). */
+export function parseFirebaseConfig(text) {
+  const pick = (k) => ((text || '').match(new RegExp(`["']?${k}["']?\\s*:\\s*["']([^"']+)["']`)) || [])[1];
+  const conf = { apiKey: pick('apiKey'), authDomain: pick('authDomain'), databaseURL: pick('databaseURL'), projectId: pick('projectId') };
+  if (!conf.apiKey || !conf.databaseURL) throw new Error('Firebase config ไม่ครบ ต้องมี apiKey และ databaseURL (สร้าง Realtime Database ก่อน แล้วคัดลอก config ใหม่)');
+  if (!/^https:\/\/[a-z0-9.-]+\.(firebaseio\.com|firebasedatabase\.app)\/?$/i.test(conf.databaseURL)) throw new Error('databaseURL ไม่ถูกต้อง');
+  conf.databaseURL = conf.databaseURL.replace(/\/$/, '');
+  return conf;
+}
+
+async function firebaseHost(cfg, cb) {
+  const conf = parseFirebaseConfig(cfg.firebaseConfig);
+  await loadFirebase(true);
+  const fb = window.firebase;
+  const app = fb.apps.find(a => a.name === 'lmt-host') || fb.initializeApp(conf, 'lmt-host');
+  let uid;
+  try { uid = (await app.auth().signInAnonymously()).user.uid; }
+  catch (e) { throw new Error('Firebase: เปิด Anonymous sign-in ใน Authentication ก่อน (' + (e.code || e.message) + ')'); }
+  const db = app.database();
+  const room = cfg.room;
+  const ref = db.ref('rooms/' + room);
+  const TS = fb.database.ServerValue.TIMESTAMP;
+  try {
+    await ref.set({ owner: uid, at: TS, meta: cb.getMeta() });
+  } catch (e) {
+    throw new Error(/permission/i.test(e.message)
+      ? 'รหัสห้องนี้ถูกใช้อยู่ หรือยังไม่ได้ตั้ง Rules ของ Realtime Database (ดู docs/FIREBASE_SETUP.md)'
+      : 'Firebase: ' + e.message);
+  }
+  await ref.onDisconnect().remove(); // closing the page deletes the room
+  const conn = db.ref('.info/connected');
+  conn.on('value', s => s.val()
+    ? cb.onStatus('เชื่อมต่อ Firebase แล้ว (Ready for viewers)', 'ok')
+    : cb.onStatus('Firebase หลุดการเชื่อมต่อ กำลังเชื่อมใหม่...', 'warn'));
+
+  const purge = () => Promise.all([ref.child('final').remove(), ref.child('live').remove()]).catch(() => {});
+  return {
+    kind: 'firebase',
+    viewerUrl(base) { return `${base}?relay=firebase&room=${encodeURIComponent(room)}&db=${encodeURIComponent(conf.databaseURL)}`; },
+    send(msg) {
+      if (msg.t === 'seg') ref.child(msg.seg.final ? 'final' : 'live').set({ ...msg.seg, at: TS }).catch(() => {});
+      else if (msg.t === 'meta') ref.child('meta').set(msg).catch(() => {});
+      else if (msg.t === 'clear') { purge(); ref.child('ctl').set({ t: 'clear', at: TS }).catch(() => {}); }
+    },
+    purge,
+    close() { conn.off(); ref.onDisconnect().cancel(); ref.remove().catch(() => {}); },
+  };
+}
+
+function firebaseViewer(room, dbURL, cb) {
+  if (!dbURL || !/^https:\/\/[a-z0-9.-]+\.(firebaseio\.com|firebasedatabase\.app)$/i.test(dbURL)) throw new Error('ลิงก์ไม่ถูกต้อง: ไม่มี db');
+  let closed = false, app = null, ref = null, conn = null;
+  (async () => {
+    try { await loadFirebase(false); } catch (e) { cb.onStatus(e.message, 'error'); return; }
+    if (closed) return;
+    const fb = window.firebase;
+    app = fb.initializeApp({ databaseURL: dbURL }, 'lmt-viewer');
+    const db = app.database();
+    ref = db.ref('rooms/' + room);
+    conn = db.ref('.info/connected');
+    conn.on('value', s => { if (!s.val()) cb.onStatus('กำลังเชื่อมต่อ... (Connecting)', 'warn'); });
+    ref.child('owner').on('value',
+      s => s.exists() ? cb.onStatus('เชื่อมต่อแล้ว (Live)', 'ok') : cb.onStatus('รอผู้จัดประชุมเริ่มการแปล... (Waiting for host)', 'warn'),
+      e => cb.onStatus('Firebase: ' + e.message, 'error'));
+    ref.child('meta').on('value', s => s.val() && cb.onMessage(s.val()));
+    // Live only: skip whatever was already there when we joined, show only new lines.
+    const fresh = (child, fn) => { let first = true; ref.child(child).on('value', s => { if (first) { first = false; return; } const v = s.val(); if (v) fn(v); }); };
+    fresh('final', v => cb.onMessage({ t: 'seg', seg: v }));
+    fresh('ctl', v => v.t === 'clear' && cb.onMessage({ t: 'clear' }));
+    ref.child('live').on('value', s => { const v = s.val(); if (v) cb.onMessage({ t: 'seg', seg: v }); });
+  })();
+  return { close() { closed = true; try { ref && ref.off(); conn && conn.off(); app && app.delete(); } catch {} } };
 }
 
 function peerHost(cfg, cb) {
@@ -160,6 +255,7 @@ export function createViewerRelay(q, cb) {
   const kind = q.get('relay') || 'peer';
   const room = q.get('room');
   if (!room) throw new Error('ลิงก์ไม่ถูกต้อง: ไม่มีรหัสห้อง (missing room)');
+  if (kind === 'firebase') return firebaseViewer(room, q.get('db'), cb);
   if (kind !== 'azure') return peerViewer(room, cb);
   const ws = q.get('ws');
   const getUrl = q.get('srv')

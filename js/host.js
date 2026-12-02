@@ -37,6 +37,7 @@ const DEFAULTS = {
   relay: 'off',
   azureConn: '',
   azureHub: 'livetranslate',
+  firebaseConfig: '',
   room: '',
   relayInterim: true,
   hostPin: '',
@@ -88,7 +89,7 @@ function buildLangRows() {
 }
 
 const FIELDS = ['translator', 'trKey', 'trRegion', 'interimTr', 'showSrcTag', 'fontSize', 'lines', 'layout',
-  'theme', 'relay', 'azureConn', 'azureHub', 'room', 'relayInterim', 'hostPin'];
+  'theme', 'relay', 'azureConn', 'azureHub', 'firebaseConfig', 'room', 'relayInterim', 'hostPin'];
 
 let pinTimer = null;
 function bindForm() {
@@ -101,7 +102,7 @@ function bindForm() {
       S[f] = el.type === 'checkbox' ? el.checked : (el.type === 'range' ? Number(el.value) : el.value.trim());
       save(); syncVisibility(); applyDisplay();
       if (['relay', 'azureConn', 'azureHub'].includes(f)) restartRelay();
-      else if (f === 'hostPin') { clearTimeout(pinTimer); pinTimer = setTimeout(restartRelay, 700); }
+      else if (f === 'hostPin' || f === 'firebaseConfig') { clearTimeout(pinTimer); pinTimer = setTimeout(restartRelay, 800); }
     });
   }
   $('#btnNewRoom').onclick = () => { S.room = newRoom(); $('#room').value = S.room; save(); restartRelay(); };
@@ -112,6 +113,7 @@ function syncVisibility() {
   $('#azTrBox').classList.toggle('hidden', S.translator !== 'azure');
   $('#relayManaged').classList.toggle('hidden', !(srvPubsub && S.relay === 'azure'));
   $('#azRelayBox').classList.toggle('hidden', S.relay !== 'azure' || srvPubsub);
+  $('#fbBox').classList.toggle('hidden', S.relay !== 'firebase');
   $$('#speakLangBox .seg').forEach(b => b.classList.toggle('active', b.dataset.lang === S.speakLang));
   $('#fontOut').textContent = S.fontSize + 'px';
   $('#linesOut').textContent = S.lines;
@@ -228,13 +230,17 @@ async function restartRelay() {
   if (relay) { try { relay.close(); } catch {} relay = null; }
   viewerCount = 0; updateViewerCount();
   if (S.relay === 'off') return;
+  if (S.relay === 'firebase' && !S.firebaseConfig.trim()) {
+    status('วาง Firebase config ในตั้งค่าข้อ 4 เพื่อเปิดช่องทางมือถือ', 'warn');
+    return;
+  }
   if (S.relay === 'azure' && SERVER && SERVER.pubsub && SERVER.pinRequired && !S.hostPin) {
     status('ใส่ PIN ผู้จัดประชุมใน ตั้งค่า > Server บริษัท เพื่อเปิดช่องทางมือถือ', 'warn');
     return;
   }
   try {
     relay = await createHostRelay(S.relay, {
-      room: S.room, azureConn: S.azureConn, azureHub: S.azureHub,
+      room: S.room, azureConn: S.azureConn, azureHub: S.azureHub, firebaseConfig: S.firebaseConfig,
       server: !!(SERVER && SERVER.pubsub), pin: S.hostPin,
     }, {
       onStatus: (m, l) => status(m, l),
@@ -249,7 +255,7 @@ async function restartRelay() {
   }
 }
 function updateViewerCount(approx) {
-  $('#viewerCount').textContent = S.relay === 'off' ? '' :
+  $('#viewerCount').textContent = (S.relay === 'off' || S.relay === 'firebase') ? '' :
     approx ? `มือถือเชื่อมต่อ ${viewerCount} ครั้ง` : `มือถือออนไลน์ ${viewerCount} เครื่อง`;
 }
 
@@ -332,6 +338,7 @@ async function stop() {
   const e = engine; engine = null;
   if (e) await e.stop();
   setRunningUI('off');
+  if (relay && relay.purge) relay.purge(); // live only: remove the last lines from the relay
   status('หยุดแล้ว (Stopped) · ข้อความบนจอจะหายเมื่อกด ล้างหน้าจอ หรือปิดหน้านี้', 'info');
   try { wakeLock && wakeLock.release(); } catch {}
   render();
@@ -350,7 +357,7 @@ function openShare() {
     openSettings(true);
     $('#secRelay').open = true;
     $('#relay').focus();
-    status('เลือกช่องทางส่งคำแปลไปมือถือในข้อ 4 ก่อน (Azure Web PubSub หรือ PeerJS)', 'warn');
+    status('เลือกช่องทางส่งคำแปลไปมือถือในข้อ 4 ก่อน', 'warn');
     return;
   }
   if (!relay) { status('ช่องทางมือถือยังไม่พร้อม ตรวจสอบการตั้งค่าข้อ 4', 'error'); return; }
@@ -360,7 +367,9 @@ function openShare() {
   const qr = window.qrcode(0, 'M');
   qr.addData(url); qr.make();
   $('#qrBox').innerHTML = qr.createSvgTag({ cellSize: 6, margin: 2, scalable: true });
-  $('#shareNote').textContent = relay.kind === 'azure'
+  $('#shareNote').textContent = relay.kind === 'firebase'
+    ? 'ดูได้อย่างเดียว เห็นเฉพาะคำแปลสด Firebase เก็บแค่บรรทัดล่าสุดชั่วคราว และลบทั้งห้องเมื่อหยุด ล้างหน้าจอ หรือปิดหน้านี้'
+    : relay.kind === 'azure'
     ? 'ดูได้อย่างเดียว เห็นเฉพาะคำแปลสดตั้งแต่เวลาที่เข้า ไม่มีการบันทึก'
     : 'เห็นเฉพาะคำแปลสดตั้งแต่เวลาที่เข้า ไม่มีการบันทึก · ถ้าเครือข่ายบริษัทบล็อก PeerJS ให้ใช้ Azure Web PubSub';
   $('#shareModal').classList.remove('hidden');
