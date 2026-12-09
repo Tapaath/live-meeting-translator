@@ -20,6 +20,7 @@
   <span class="grow"></span>
   <button id="vOrig" class="chip"></button>
   <button id="vSpeak" class="chip"></button>
+  <button id="vPop" class="chip pop hidden" title="เปิดคำแปลเป็นแถบลอยแนวนอน อยู่บนสุดของทุกหน้าต่าง">Pop-up</button>
   <button id="vTheme" class="chip" aria-label="theme" title="Light / Dark"><span class="hexhalf"></span></button>
   <button id="vSmaller" class="chip" aria-label="smaller">A−</button>
   <button id="vBigger" class="chip" aria-label="bigger">A+</button>
@@ -30,6 +31,11 @@
   <p id="vWaiting" class="vwaiting"></p>
 </main>
 <button id="vLatest" class="vlatest hidden"></button>
+
+<div id="vBar" class="vbar-cap hidden">
+  <div class="cap-lang"><b id="capLang">--</b><span id="capDot" class="sdot warn"></span></div>
+  <div class="cap-text"><div><span id="capPrev" class="cap-prev"></span> <span id="capCur" class="cap-cur"></span></div></div>
+</div>
 
 <div id="vPicker" class="vpicker hidden">
   <span class="hex-tile"><img src="assets/tw-mark.png" alt="Thai Wah"></span>
