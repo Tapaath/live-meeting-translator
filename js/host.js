@@ -26,7 +26,7 @@ const DEFAULTS = {
   translator: 'google',
   trKey: '',
   trRegion: 'southeastasia',
-  interimTr: false,
+  interimTr: true,
   targets: LANGS.map(l => l.code),
   display: ['th', 'en'],
   showSrcTag: true,
@@ -41,6 +41,7 @@ const DEFAULTS = {
   room: '',
   relayInterim: true,
   hostPin: '',
+  cfgVersion: 2,
 };
 
 const newRoom = () => Array.from(crypto.getRandomValues(new Uint8Array(6)))
@@ -53,6 +54,8 @@ const saved = JSON.parse(localStorage.getItem(STORE) || '{}');
 let S = { ...DEFAULTS };
 for (const k of Object.keys(DEFAULTS)) if (k in saved) S[k] = saved[k];
 if (saved.freeLang && !('speakLang' in saved)) S.speakLang = saved.freeLang;
+// v2: live, sentence-by-sentence captions need translation while speaking
+if (saved.cfgVersion !== 2) { S.interimTr = true; S.relayInterim = true; S.cfgVersion = 2; }
 if (!S.room) S.room = newRoom();
 const save = () => localStorage.setItem(STORE, JSON.stringify(S));
 save();
@@ -260,47 +263,61 @@ function updateViewerCount(approx) {
 }
 
 /* ------------------------------------------------------------------ translation */
-let interimTrTimer = null, interimTrBusy = false;
-
 const trSettings = () => ({ translator: S.translator, azureTranslator: { key: S.trKey, region: S.trRegion }, pin: S.hostPin });
+const merge = (s, tr) => { for (const [k, v] of Object.entries(tr || {})) if (v) s.tr[k] = v; };
 
-async function translateSeg(s) {
+// Final sentence: translate, and retry once for any language that failed.
+async function translateSeg(s, retry = true) {
   try {
     const tr = await translateAll(s.text, s.src, S.targets, trSettings());
     if (segMap.get(s.id) !== s) return; // already scrolled out of memory
-    Object.assign(s.tr, tr);
+    merge(s, tr);
     render(); relaySeg(s);
+    if (retry && S.targets.some(t => !tr[t])) setTimeout(() => segMap.get(s.id) === s && translateSeg(s, false), 1500);
   } catch (e) {
     status('แปลไม่สำเร็จ: ' + e.message, 'warn');
   }
 }
 
+// While speaking: translate the sentence in progress every ~1-1.5 s so phones see it live.
+let trTimer = null, trBusy = false, trCooldown = 0, lastTrText = '', liveSeg = null;
+function scheduleLiveTr() {
+  if (DEMO || !S.interimTr || trTimer || trBusy || Date.now() < trCooldown) return;
+  trTimer = setTimeout(async () => {
+    trTimer = null;
+    const cur = liveSeg;
+    if (!cur || cur.final || cur.text === lastTrText) return;
+    trBusy = true;
+    const snap = cur.text;
+    try {
+      const tr = await translateAll(snap, cur.src, S.targets, trSettings());
+      const got = S.targets.filter(t => t !== cur.src && tr[t]).length;
+      if (got === 0 && S.targets.length > 1) throw new Error('rate limited');
+      lastTrText = snap;
+      if (!cur.final && segMap.get(cur.id) === cur) { merge(cur, tr); cur.tr[cur.src] = cur.text; render(); relaySeg(cur); }
+    } catch {
+      trCooldown = Date.now() + 30000; // back off if the translator throttles us
+      status('แปลระหว่างพูดถูกจำกัดชั่วคราว จะกลับมาใน 30 วินาที (คำแปลทั้งประโยคยังทำงานปกติ)', 'warn');
+    }
+    trBusy = false;
+    if (liveSeg && !liveSeg.final) scheduleLiveTr();
+  }, S.translator === 'google' ? 1500 : 900);
+}
+
 /* ------------------------------------------------------------------ engine callbacks */
 function onInterim(seg) {
   const s = upsert(seg, false);
-  if (!DEMO && S.interimTr && !interimTrTimer) {
-    interimTrTimer = setTimeout(async () => {
-      interimTrTimer = null;
-      if (interimTrBusy || s.final) return;
-      interimTrBusy = true;
-      const snapshot = s.text;
-      try {
-        const tr = await translateAll(snapshot, s.src, S.targets, trSettings());
-        if (!s.final && s.text.startsWith(snapshot.slice(0, 5))) { Object.assign(s.tr, tr); s.tr[s.src] = s.text; render(); }
-      } catch {}
-      interimTrBusy = false;
-    }, 1800);
-  }
+  liveSeg = s;
+  scheduleLiveTr();
   render(); relaySeg(s);
 }
 
 function onFinal(seg) {
   const s = upsert(seg, true);
-  if (DEMO) { render(); relaySeg(s); return; }
-  // Drop interim-era translations; the real ones arrive shortly.
-  for (const k of Object.keys(s.tr)) if (k !== s.src) delete s.tr[k];
+  if (liveSeg === s) liveSeg = null;
+  lastTrText = '';
   render(); relaySeg(s);
-  translateSeg(s);
+  if (!DEMO) translateSeg(s); // live translations stay on screen until the final ones arrive
 }
 
 /* ------------------------------------------------------------------ start / stop */
@@ -430,6 +447,16 @@ function showServer() {
     $('#relay').value = S.relay;
   }
   if (S.translator === 'server' && !SERVER.translator) { S.translator = 'google'; $('#translator').value = 'google'; save(); }
+}
+
+if (DEMO) {
+  // Make demo mode impossible to miss, with a one-click way back to live mode.
+  const badge = document.createElement('a');
+  badge.className = 'badge demo-badge';
+  badge.href = location.pathname;
+  badge.title = 'คลิกเพื่อออกจากโหมดสาธิต และฟังเสียงจริงจากไมค์';
+  badge.textContent = 'โหมดสาธิต · คลิกเพื่อใช้งานจริง';
+  document.querySelector('.controls').prepend(badge);
 }
 
 buildLangRows();

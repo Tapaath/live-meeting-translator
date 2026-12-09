@@ -3,7 +3,8 @@ import { createViewerRelay } from './relay.js';
 
 const $ = (s) => document.querySelector(s);
 const STORE = 'lmt.viewer.v1'; // display preferences only, never captions
-const MAX_KEEP = 30;          // captions held in memory / on screen
+const MAX_KEEP = 12;          // captions held in memory / on screen
+const BAR = new URLSearchParams(location.search).get('bar') === '1'; // horizontal caption-bar window
 
 const T = {
   en: { choose: 'Choose your language', original: 'Original', speak: 'Read aloud', waiting: 'Waiting for captions…', latest: 'Latest ↓', novoice: 'No voice for this language on this device' },
@@ -20,6 +21,9 @@ const save = () => localStorage.setItem(STORE, JSON.stringify(P));
 const t = (k) => (T[P.lang] || T.en)[k];
 
 const segs = [];
+const bar = { root: document.getElementById('vBar'), prev: document.getElementById('capPrev'), cur: document.getElementById('capCur'),
+  lang: document.getElementById('capLang'), dot: document.getElementById('capDot') };
+
 const segMap = new Map();
 let available = null; // languages the host is translating into
 let follow = true;
@@ -51,6 +55,7 @@ function applyUi() {
   document.documentElement.style.setProperty('--v-size', P.size + 'px');
   document.body.classList.toggle('theme-dark', P.theme !== 'light');
   document.body.classList.toggle('theme-light', P.theme === 'light');
+  renderBar();
 }
 
 function segHtml(s) {
@@ -67,6 +72,7 @@ function renderAll() {
   list.insertAdjacentHTML('beforeend', segs.map(segHtml).join(''));
   $('#vWaiting').classList.toggle('hidden', segs.length > 0);
   scrollEnd();
+  renderBar();
 }
 
 function renderOne(s) {
@@ -75,6 +81,49 @@ function renderOne(s) {
   if (el) el.outerHTML = html; else $('#vList').insertAdjacentHTML('beforeend', html);
   $('#vWaiting').classList.add('hidden');
   scrollEnd();
+  renderBar();
+}
+
+/* ------------------------------------------------ caption bar (desktop pop-up) */
+function renderBar() {
+  bar.lang.textContent = byCode[P.lang]?.flag || '--';
+  const last = segs[segs.length - 1];
+  if (!last) { bar.prev.textContent = ''; bar.cur.innerHTML = `<span class="cap-wait">${esc(t('waiting'))}</span>`; return; }
+  const before = segs[segs.length - 2];
+  bar.prev.textContent = before?.tr?.[P.lang] || '';
+  const txt = last.tr?.[P.lang];
+  bar.cur.className = 'cap-cur' + (last.final ? '' : ' interim');
+  bar.cur.innerHTML = txt ? esc(txt) : '<span class="typing"><i></i><i></i><i></i></span>';
+}
+
+let pipWin = null;
+async function openPopup() {
+  // Best: Document Picture-in-Picture (Chrome / Edge 116+): a small always-on-top window.
+  if (window.documentPictureInPicture) {
+    try {
+      pipWin = await window.documentPictureInPicture.requestWindow({ width: Math.min(1100, screen.availWidth - 40), height: 130 });
+      for (const n of document.head.querySelectorAll('link[rel=stylesheet], style')) {
+        const c = n.cloneNode(true);
+        if (n.href) c.href = n.href; // absolute URL, the pop-up has no base URL
+        pipWin.document.head.appendChild(c);
+      }
+      pipWin.document.title = 'Live Translation';
+      pipWin.document.body.className = 'bar-only ' + (P.theme === 'light' ? 'theme-light' : 'theme-dark');
+      pipWin.document.body.append(bar.root);
+      $('#vStatus').textContent = 'กำลังแสดงคำแปลในหน้าต่างลอย (Pop-up)';
+      pipWin.addEventListener('pagehide', () => {
+        document.body.append(bar.root);
+        pipWin = null;
+        $('#vStatus').textContent = '';
+      });
+      renderBar();
+      return;
+    } catch (e) { console.warn('Picture-in-Picture not available', e); }
+  }
+  // Fallback: a small normal pop-up window in caption-bar mode.
+  const u = new URL(location.href);
+  u.searchParams.set('bar', '1');
+  window.open(u.href, 'lmt-bar', `popup=yes,width=${Math.min(1100, screen.availWidth - 40)},height=150`);
 }
 
 function scrollEnd() {
@@ -145,6 +194,9 @@ function boot() {
       }, 500);
     } else speechSynthesis.cancel();
   };
+  if (BAR) document.body.classList.add('bar-only');
+  else if (matchMedia('(pointer: fine) and (min-width: 700px)').matches) $('#vPop').classList.remove('hidden');
+  $('#vPop').onclick = openPopup;
   $('#vTheme').onclick = () => { P.theme = P.theme === 'light' ? 'dark' : 'light'; save(); applyUi(); };
   $('#vSmaller').onclick = () => { P.size = Math.max(16, P.size - 2); save(); applyUi(); };
   $('#vBigger').onclick = () => { P.size = Math.min(56, P.size + 2); save(); applyUi(); };
@@ -166,6 +218,7 @@ function boot() {
       onMessage,
       onStatus: (msg, level) => {
         $('#vDot').className = 'sdot ' + level;
+        bar.dot.className = 'sdot ' + level;
         $('#vStatus').textContent = level === 'ok' ? '' : msg;
       },
     });
