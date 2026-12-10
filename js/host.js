@@ -68,6 +68,7 @@ let relay = null;
 let running = false;
 let wakeLock = null;
 let viewerCount = 0;
+let relayError = '';
 
 /* ------------------------------------------------------------------ UI: settings form */
 function buildLangRows() {
@@ -241,6 +242,7 @@ async function restartRelay() {
     status('ใส่ PIN ผู้จัดประชุมใน ตั้งค่า > Server บริษัท เพื่อเปิดช่องทางมือถือ', 'warn');
     return;
   }
+  relayError = '';
   try {
     relay = await createHostRelay(S.relay, {
       room: S.room, azureConn: S.azureConn, azureHub: S.azureHub, firebaseConfig: S.firebaseConfig,
@@ -254,6 +256,7 @@ async function restartRelay() {
     if (!$('#shareModal').classList.contains('hidden')) openShare();
   } catch (e) {
     relay = null;
+    relayError = e.message;
     status('Relay: ' + e.message, 'error');
   }
 }
@@ -370,14 +373,19 @@ function setRunningUI(state) {
 
 /* ------------------------------------------------------------------ share modal */
 function openShare() {
-  if (S.relay === 'off') {
-    openSettings(true);
-    $('#secRelay').open = true;
-    $('#relay').focus();
-    status('เลือกช่องทางส่งคำแปลไปมือถือในข้อ 4 ก่อน', 'warn');
+  // Always open the dialog, so the button never looks dead: show the QR, or say what is missing.
+  const ready = S.relay !== 'off' && relay;
+  $('#shareReady').classList.toggle('hidden', !ready);
+  $('#shareSetup').classList.toggle('hidden', !!ready);
+  $('#shareModal').classList.remove('hidden');
+  if (!ready) {
+    $('#shareSetupMsg').textContent = S.relay === 'off'
+      ? 'เครื่องนี้ยังไม่ได้เลือกช่องทางส่งคำแปลไปมือถือ เลือก Firebase แล้ววาง Firebase config ในตั้งค่าข้อ 4'
+      : S.relay === 'firebase' && !S.firebaseConfig.trim()
+        ? 'เครื่องนี้ยังไม่มี Firebase config วาง config ในตั้งค่าข้อ 4 ก่อน'
+        : 'ช่องทางมือถือยังเชื่อมต่อไม่สำเร็จ' + (relayError ? ': ' + relayError : '');
     return;
   }
-  if (!relay) { status('ช่องทางมือถือยังไม่พร้อม ตรวจสอบการตั้งค่าข้อ 4', 'error'); return; }
   const base = new URL('viewer.html', location.href).href;
   const url = relay.viewerUrl(base);
   $('#shareUrl').value = url;
@@ -427,6 +435,14 @@ function wire() {
   $('#shareModal').addEventListener('click', (e) => { if (e.target.id === 'shareModal') e.target.classList.add('hidden'); });
   $('#btnCopy').onclick = async () => { try { await navigator.clipboard.writeText($('#shareUrl').value); $('#btnCopy').textContent = 'Copied'; setTimeout(() => $('#btnCopy').textContent = 'Copy', 1500); } catch {} };
   $('#btnClear').onclick = clearAll;
+  $('#btnGoRelay').onclick = () => {
+    $('#shareModal').classList.add('hidden');
+    openSettings(true);
+    const sec = $('#secRelay'); sec.open = true;
+    if (S.relay === 'off') { S.relay = 'firebase'; $('#relay').value = 'firebase'; save(); syncVisibility(); restartRelay(); }
+    sec.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    setTimeout(() => (S.relay === 'firebase' ? $('#firebaseConfig') : $('#relay')).focus(), 400);
+  };
   window.addEventListener('beforeunload', (e) => { if (running) { e.preventDefault(); e.returnValue = ''; } });
   window.addEventListener('pagehide', () => { segs.length = 0; segMap.clear(); });
 }
