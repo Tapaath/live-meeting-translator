@@ -238,3 +238,8 @@ body.bar-only > *:not(#vBar):not(#vPicker) { display: none !important; }
 body.bar-only #vBar { display: flex !important; position: fixed; inset: 0; border-top-width: 4px; }
 body.bar-only .cap-text { font-size: clamp(16px, calc((100vh - 24px) / 2.85), 64px); }
 .pip-note { text-align: center; color: var(--st-muted); padding: 30vh 20px 0; }
+
+/* version tag + debug overlay (?debug=1) */
+.statusbar .ver { font-size: 11px; opacity: .6; margin-left: 10px; }
+.dbg { position: fixed; left: 8px; bottom: 40px; z-index: 50; max-width: min(900px, 96vw); max-height: 45vh; overflow: auto;
+  background: rgba(0,0,0,.85); color: #9fe; font: 12px/1.45 ui-monospace, Consolas, monospace; white-space: pre-wrap; padding: 8px 10px; border-radius: 8px; }
