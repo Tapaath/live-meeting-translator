@@ -6,12 +6,12 @@
 // - Only the few lines currently on screen are held in memory and they are discarded as new
 //   lines arrive, when "ล้างหน้าจอ" is pressed, or when the page is closed.
 // - localStorage keeps display/settings preferences only, never meeting content.
-import { LANGS, byCode } from './langs.js?v=20261210a';
-import { translateAll } from './translator.js?v=20261210a';
-import { WebSpeechEngine, webSpeechSupported } from './engine-webspeech.js?v=20261210a';
-import { createHostRelay } from './relay.js?v=20261210a';
-import { DemoEngine } from './engine-demo.js?v=20261210a';
-import { detectServer } from './server.js?v=20261210a';
+import { LANGS, byCode } from './langs.js?v=20261210b';
+import { translateAll } from './translator.js?v=20261210b';
+import { WebSpeechEngine, webSpeechSupported } from './engine-webspeech.js?v=20261210b';
+import { createHostRelay } from './relay.js?v=20261210b';
+import { DemoEngine } from './engine-demo.js?v=20261210b';
+import { detectServer } from './server.js?v=20261210b';
 
 const DEMO = new URLSearchParams(location.search).has('demo');
 
@@ -63,7 +63,7 @@ S.cfgVersion = 3;
 // Company default Firebase web config (js/firebase-config.js). A web config is public by design;
 // access is controlled by the Realtime Database rules and the API key's website restriction.
 let FB_DEFAULT = '';
-const fbDefaultReady = import('./firebase-config.js?v=20261210a')
+const fbDefaultReady = import('./firebase-config.js?v=20261210b')
   .then(m => { FB_DEFAULT = m.DEFAULT_FIREBASE_CONFIG ? JSON.stringify(m.DEFAULT_FIREBASE_CONFIG) : ''; })
   .catch(() => {});
 const fbConfig = () => S.firebaseConfig.trim() || FB_DEFAULT;

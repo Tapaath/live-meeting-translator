@@ -1,5 +1,5 @@
-import { LANGS, byCode } from './langs.js?v=20261210a';
-import { createViewerRelay } from './relay.js?v=20261210a';
+import { LANGS, byCode } from './langs.js?v=20261210b';
+import { createViewerRelay } from './relay.js?v=20261210b';
 
 const $ = (s) => document.querySelector(s);
 const STORE = 'lmt.viewer.v1'; // display preferences only, never captions
@@ -27,8 +27,12 @@ const save = () => localStorage.setItem(STORE, JSON.stringify(P));
 const t = (k) => (T[P.lang] || T.en)[k];
 
 const segs = [];
-const bar = { root: document.getElementById('vBar'), prev: document.getElementById('capPrev'), cur: document.getElementById('capCur'),
-  lang: document.getElementById('capLang'), dot: document.getElementById('capDot') };
+// Pop-up bar: three languages, one line each.
+const BAR_LANGS = ['en', 'th', 'vi'];
+const bar = { root: document.getElementById('vBar'), dot: document.getElementById('capDot'), rows: {} };
+document.getElementById('capRows').innerHTML = BAR_LANGS.map(c =>
+  `<div class="cap-row" data-l="${c}"><b class="cap-tag">${c.toUpperCase()}</b><div class="cap-line"><span class="cap-txt"></span></div></div>`).join('');
+for (const c of BAR_LANGS) bar.rows[c] = bar.root.querySelector(`.cap-row[data-l="${c}"] .cap-txt`);
 
 const segMap = new Map();
 let relayMsg = ''; // connection status shown while there are no captions
@@ -93,14 +97,25 @@ function renderOne(s) {
 
 /* ------------------------------------------------ caption bar (desktop pop-up) */
 function renderBar() {
-  bar.lang.textContent = byCode[P.lang]?.flag || '--';
   const last = segs[segs.length - 1];
-  if (!last) { bar.prev.textContent = ''; bar.cur.innerHTML = `<span class="cap-wait">${esc(relayMsg || t('waiting'))}</span>`; return; }
-  const before = segs[segs.length - 2];
-  bar.prev.textContent = before?.tr?.[P.lang] || '';
-  const txt = last.tr?.[P.lang];
-  bar.cur.className = 'cap-cur' + (last.final ? '' : ' interim');
-  bar.cur.innerHTML = txt ? esc(txt) : '<span class="typing"><i></i><i></i><i></i></span>';
+  BAR_LANGS.forEach((c, i) => {
+    const el = bar.rows[c];
+    let html, cls = 'cap-txt';
+    if (!last) {
+      html = i === 0 ? `<span class="cap-wait">${esc(relayMsg || t('waiting'))}</span>` : '';
+    } else if (available && !available.includes(c)) {
+      html = '<span class="cap-wait">—</span>';
+    } else {
+      const txt = last.tr?.[c] || (last.src === c ? last.text : '');
+      html = txt ? esc(txt) : '<span class="typing"><i></i><i></i><i></i></span>';
+      if (!last.final) cls += ' interim';
+    }
+    el.className = cls;
+    el.innerHTML = html;
+    // One line only: when the sentence is longer than the line, show its newest words.
+    const line = el.parentElement;
+    line.classList.toggle('tail', el.scrollWidth > line.clientWidth + 1);
+  });
 }
 
 let pipWin = null;
@@ -108,7 +123,7 @@ async function openPopup() {
   // Best: Document Picture-in-Picture (Chrome / Edge 116+): a small always-on-top window.
   if (CAN_PIP) {
     try {
-      pipWin = await window.documentPictureInPicture.requestWindow({ width: Math.min(1100, screen.availWidth - 40), height: 130 });
+      pipWin = await window.documentPictureInPicture.requestWindow({ width: Math.min(1100, screen.availWidth - 40), height: 168 });
       for (const n of document.head.querySelectorAll('link[rel=stylesheet], style')) {
         const c = n.cloneNode(true);
         if (n.href) c.href = n.href; // absolute URL, the pop-up has no base URL
@@ -239,7 +254,7 @@ function boot() {
     $('#vLatest').classList.toggle('hidden', atEnd);
   }, { passive: true });
 
-  if (!P.lang) {
+  if (!P.lang && !BAR) {
     const nav = (navigator.language || 'en').slice(0, 2).toLowerCase();
     P.lang = byCode[nav] ? nav : '';
     showPicker();
@@ -250,7 +265,7 @@ function boot() {
       onMessage,
       onStatus: (msg, level) => {
         $('#vDot').className = 'sdot ' + level;
-        bar.dot.className = 'sdot ' + level;
+        bar.dot.className = 'sdot cap-dot ' + level;
         $('#vStatus').textContent = level === 'ok' ? '' : msg;
         relayMsg = level === 'ok' ? '' : msg;
         $('#vWaiting').textContent = relayMsg || t('waiting');

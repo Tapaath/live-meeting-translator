@@ -7,7 +7,7 @@
 //           a single "latest line" slot, nothing accumulates, and the whole room is deleted when the
 //           host stops, clears or closes the page (onDisconnect).
 
-import { api } from './server.js?v=20261210a';
+import { api } from './server.js?v=20261210b';
 
 const PEER_PREFIX = 'lmt-thaiwah-';
 // Optional: point to your own PeerServer, e.g. window.LMT_PEER_OPTS = { host: 'peer.example.com', port: 443, path: '/' }
