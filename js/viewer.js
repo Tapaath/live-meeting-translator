@@ -31,6 +31,7 @@ const bar = { root: document.getElementById('vBar'), prev: document.getElementBy
   lang: document.getElementById('capLang'), dot: document.getElementById('capDot') };
 
 const segMap = new Map();
+let relayMsg = ''; // connection status shown while there are no captions
 let available = null; // languages the host is translating into
 let follow = true;
 
@@ -56,7 +57,7 @@ function applyUi() {
   $('#vOrig').classList.toggle('on', P.orig);
   $('#vSpeak').textContent = t('speak');
   $('#vSpeak').classList.toggle('on', P.speak);
-  $('#vWaiting').textContent = t('waiting');
+  $('#vWaiting').textContent = relayMsg || t('waiting');
   $('#vLatest').textContent = t('latest');
   document.documentElement.style.setProperty('--v-size', P.size + 'px');
   document.body.classList.toggle('theme-dark', P.theme !== 'light');
@@ -94,7 +95,7 @@ function renderOne(s) {
 function renderBar() {
   bar.lang.textContent = byCode[P.lang]?.flag || '--';
   const last = segs[segs.length - 1];
-  if (!last) { bar.prev.textContent = ''; bar.cur.innerHTML = `<span class="cap-wait">${esc(t('waiting'))}</span>`; return; }
+  if (!last) { bar.prev.textContent = ''; bar.cur.innerHTML = `<span class="cap-wait">${esc(relayMsg || t('waiting'))}</span>`; return; }
   const before = segs[segs.length - 2];
   bar.prev.textContent = before?.tr?.[P.lang] || '';
   const txt = last.tr?.[P.lang];
@@ -224,6 +225,9 @@ function boot() {
         $('#vDot').className = 'sdot ' + level;
         bar.dot.className = 'sdot ' + level;
         $('#vStatus').textContent = level === 'ok' ? '' : msg;
+        relayMsg = level === 'ok' ? '' : msg;
+        $('#vWaiting').textContent = relayMsg || t('waiting');
+        renderBar();
       },
     });
   } catch (e) {

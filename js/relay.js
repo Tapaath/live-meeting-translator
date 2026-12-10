@@ -99,30 +99,47 @@ async function firebaseHost(cfg, cb) {
   const room = cfg.room;
   const ref = db.ref('rooms/' + room);
   const TS = fb.database.ServerValue.TIMESTAMP;
+  // Claim the room. onDisconnect deletes it when the connection drops (sleep, Wi-Fi blip),
+  // so the room is claimed again every time the connection comes back.
+  const claim = (fresh) => (fresh
+    ? ref.set({ owner: uid, at: TS, meta: cb.getMeta() })
+    : ref.update({ owner: uid, at: TS, meta: cb.getMeta() }))
+    .then(() => ref.onDisconnect().remove());
   try {
-    await ref.set({ owner: uid, at: TS, meta: cb.getMeta() });
+    await claim(true);
   } catch (e) {
     throw new Error(/permission/i.test(e.message)
       ? 'รหัสห้องนี้ถูกใช้อยู่ หรือยังไม่ได้ตั้ง Rules ของ Realtime Database (ดู docs/FIREBASE_SETUP.md)'
       : 'Firebase: ' + e.message);
   }
-  await ref.onDisconnect().remove(); // closing the page deletes the room
+  let closed = false, first = true;
   const conn = db.ref('.info/connected');
-  conn.on('value', s => s.val()
-    ? cb.onStatus('เชื่อมต่อ Firebase แล้ว (Ready for viewers)', 'ok')
-    : cb.onStatus('Firebase หลุดการเชื่อมต่อ กำลังเชื่อมใหม่...', 'warn'));
+  conn.on('value', s => {
+    if (!s.val()) { if (!first) cb.onStatus('Firebase หลุดการเชื่อมต่อ กำลังเชื่อมใหม่...', 'warn'); return; }
+    const reclaim = first ? Promise.resolve() : claim(false);
+    first = false;
+    reclaim.then(() => !closed && cb.onStatus('เชื่อมต่อ Firebase แล้ว (Ready for viewers)', 'ok'))
+      .catch(e => cb.onStatus('Firebase: ' + e.message, 'error'));
+  });
+  // If a write is refused (room vanished), claim again once and retry.
+  let reclaiming = null;
+  const write = (fn) => fn().catch(e => {
+    if (closed || !/permission/i.test(e.message)) return;
+    reclaiming = reclaiming || claim(false).finally(() => { reclaiming = null; });
+    return reclaiming.then(fn).catch(() => {});
+  });
 
   const purge = () => Promise.all([ref.child('final').remove(), ref.child('live').remove()]).catch(() => {});
   return {
     kind: 'firebase',
     viewerUrl(base) { return `${base}?relay=firebase&room=${encodeURIComponent(room)}&db=${encodeURIComponent(conf.databaseURL)}`; },
     send(msg) {
-      if (msg.t === 'seg') ref.child(msg.seg.final ? 'final' : 'live').set({ ...msg.seg, at: TS }).catch(() => {});
-      else if (msg.t === 'meta') ref.child('meta').set(msg).catch(() => {});
-      else if (msg.t === 'clear') { purge(); ref.child('ctl').set({ t: 'clear', at: TS }).catch(() => {}); }
+      if (msg.t === 'seg') write(() => ref.child(msg.seg.final ? 'final' : 'live').set({ ...msg.seg, at: TS }));
+      else if (msg.t === 'meta') write(() => ref.child('meta').set(msg));
+      else if (msg.t === 'clear') { purge(); write(() => ref.child('ctl').set({ t: 'clear', at: TS })); }
     },
     purge,
-    close() { conn.off(); ref.onDisconnect().cancel(); ref.remove().catch(() => {}); },
+    close() { closed = true; conn.off(); ref.onDisconnect().cancel(); ref.remove().catch(() => {}); },
   };
 }
 
