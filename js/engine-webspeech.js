@@ -1,6 +1,6 @@
 // Free mode: the browser's built-in speech recognition (Chrome / Edge).
 // Listens to the default microphone only, one language at a time.
-import { byCode } from './langs.js';
+import { byCode } from './langs.js?v=20261210a';
 
 // Some browsers (Edge, Chrome on Android) send the same sentence several times,
 // or each time with everything said so far. Treat those as one line.
@@ -64,12 +64,18 @@ export class WebSpeechEngine {
   _create() {
     const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
     const rec = new SR();
+    rec.__n = (this.__n = (this.__n || 0) + 1);
     rec.lang = byCode[this.lang].speech;
     rec.continuous = true;
     rec.interimResults = true;
     rec.maxAlternatives = 1;
 
     rec.onresult = (e) => {
+      if (this.o.onRaw) {
+        const parts = [];
+        for (let i = 0; i < e.results.length; i++) parts.push(`${i}${e.results[i].isFinal ? 'F' : 'i'}:"${e.results[i][0].transcript}"`);
+        this.o.onRaw(`rec#${rec.__n} idx=${e.resultIndex} ` + parts.join(' | '));
+      }
       let interim = '';
       for (let i = e.resultIndex; i < e.results.length; i++) {
         const r = e.results[i];
@@ -102,6 +108,7 @@ export class WebSpeechEngine {
 
     // Chrome ends the session after silence / ~60 s. Restart while we are running.
     rec.onend = () => {
+      this.o.onRaw && this.o.onRaw(`rec#${rec.__n} end`);
       // Flush a dangling interim as final so it is not lost.
       if (this.segId && this.lastInterim.trim()) this._final(this.lastInterim);
       this.segId = null; this.lastInterim = '';

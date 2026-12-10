@@ -6,12 +6,12 @@
 // - Only the few lines currently on screen are held in memory and they are discarded as new
 //   lines arrive, when "ล้างหน้าจอ" is pressed, or when the page is closed.
 // - localStorage keeps display/settings preferences only, never meeting content.
-import { LANGS, byCode } from './langs.js';
-import { translateAll } from './translator.js';
-import { WebSpeechEngine, webSpeechSupported } from './engine-webspeech.js';
-import { createHostRelay } from './relay.js';
-import { DemoEngine } from './engine-demo.js';
-import { detectServer } from './server.js';
+import { LANGS, byCode } from './langs.js?v=20261210a';
+import { translateAll } from './translator.js?v=20261210a';
+import { WebSpeechEngine, webSpeechSupported } from './engine-webspeech.js?v=20261210a';
+import { createHostRelay } from './relay.js?v=20261210a';
+import { DemoEngine } from './engine-demo.js?v=20261210a';
+import { detectServer } from './server.js?v=20261210a';
 
 const DEMO = new URLSearchParams(location.search).has('demo');
 
@@ -63,7 +63,7 @@ S.cfgVersion = 3;
 // Company default Firebase web config (js/firebase-config.js). A web config is public by design;
 // access is controlled by the Realtime Database rules and the API key's website restriction.
 let FB_DEFAULT = '';
-const fbDefaultReady = import('./firebase-config.js')
+const fbDefaultReady = import('./firebase-config.js?v=20261210a')
   .then(m => { FB_DEFAULT = m.DEFAULT_FIREBASE_CONFIG ? JSON.stringify(m.DEFAULT_FIREBASE_CONFIG) : ''; })
   .catch(() => {});
 const fbConfig = () => S.firebaseConfig.trim() || FB_DEFAULT;
@@ -153,6 +153,25 @@ function status(msg, level = 'info') {
 /* ------------------------------------------------------------------ segments */
 const esc = (s) => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 
+// Safety net on this screen too: the same sentence arriving again under a new id stays on its line.
+const DUP_MS = 6000;
+const dupAlias = new Map();
+const normT = (t) => (t || '').toLowerCase().replace(/[\s.,!?;:'"()\-…、。，！？]/g, '');
+const relatedT = (a, b) => !!a && !!b && (a === b || a.startsWith(b) || b.startsWith(a));
+/** Returns the seg to apply (possibly re-pointed to an existing line) or null to ignore an echo. */
+function canon(seg) {
+  if (segMap.has(seg.id)) return seg;
+  let target = dupAlias.has(seg.id) ? segMap.get(dupAlias.get(seg.id)) : null;
+  if (target && !relatedT(normT(target.text), normT(seg.text))) { dupAlias.delete(seg.id); return seg; }
+  if (!target) {
+    const last = segs[segs.length - 1];
+    if (!(last && last.src === seg.src && Date.now() - (last.at || 0) < DUP_MS && relatedT(normT(last.text), normT(seg.text)))) return seg;
+    target = last; dupAlias.set(seg.id, last.id);
+  }
+  if (normT(seg.text).length <= normT(target.text).length) { target.at = Date.now(); return null; }
+  return { ...seg, id: target.id };
+}
+
 function upsert(seg, final) {
   let s = segMap.get(seg.id);
   if (!s) {
@@ -163,13 +182,14 @@ function upsert(seg, final) {
   s.src = seg.src;
   s.text = seg.text;
   s.final = final;
+  s.at = Date.now();
   if (seg.tr) Object.assign(s.tr, seg.tr);
   s.tr[s.src] = s.text;
   return s;
 }
 
 function clearAll() {
-  segs.length = 0; segMap.clear(); render();
+  segs.length = 0; segMap.clear(); dupAlias.clear(); render();
   relay && relay.send({ t: 'clear' });
 }
 
@@ -320,6 +340,7 @@ function scheduleLiveTr() {
 
 /* ------------------------------------------------------------------ engine callbacks */
 function onInterim(seg) {
+  seg = canon(seg); if (!seg) return;
   const s = upsert(seg, false);
   liveSeg = s;
   scheduleLiveTr();
@@ -327,6 +348,7 @@ function onInterim(seg) {
 }
 
 function onFinal(seg) {
+  seg = canon(seg); if (!seg) return;
   const s = upsert(seg, true);
   if (liveSeg === s) liveSeg = null;
   lastTrText = '';
@@ -345,7 +367,7 @@ async function start() {
       if (!webSpeechSupported()) throw new Error('ต้องใช้ Google Chrome หรือ Microsoft Edge');
       if (S.translator === 'server' && SERVER?.pinRequired && !S.hostPin) throw new Error('กรุณาใส่ PIN ผู้จัดประชุม');
       if (S.translator === 'azure' && !S.trKey) throw new Error('กรุณาใส่ Azure Translator Key หรือเปลี่ยนเป็น Google');
-      engine = new WebSpeechEngine({ lang: S.speakLang, onInterim, onFinal, onStatus: status });
+      engine = new WebSpeechEngine({ lang: S.speakLang, onInterim, onFinal, onStatus: status, onRaw: DEBUG ? debugRaw : null });
     }
     const current = engine;
     await current.start();
@@ -378,6 +400,15 @@ if (hostBus) hostBus.onmessage = (e) => {
   if (m.t === 'busy' && !running) status('มีห้องควบคุมอีกแท็บกำลังแปลอยู่ ถ้ากดเริ่มที่นี่ แท็บนั้นจะหยุดเอง', 'warn');
 };
 hostBus && hostBus.postMessage({ t: 'hello', tab: TAB_ID });
+
+// ?debug=1 shows what the browser's speech recognition sends (on screen only, never saved).
+const DEBUG = new URLSearchParams(location.search).get('debug') === '1';
+const dbgLines = [];
+function debugRaw(line) {
+  dbgLines.push(new Date().toLocaleTimeString() + '  ' + line);
+  while (dbgLines.length > 25) dbgLines.shift();
+  const el = $('#dbg'); el.classList.remove('hidden'); el.textContent = dbgLines.join('\n');
+}
 
 async function stop() {
   if (!engine && !running) return;

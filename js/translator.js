@@ -2,8 +2,8 @@
 // Providers:
 //   google  - Google Translate public web endpoint. No key, free, unofficial (may be rate-limited).
 //   azure   - Azure AI Translator (F0 free tier available). One request returns every target language.
-import { byCode } from './langs.js';
-import { api } from './server.js';
+import { byCode } from './langs.js?v=20261210a';
+import { api } from './server.js?v=20261210a';
 
 async function googleOne(text, src, tgt, signal) {
   const url = 'https://translate.googleapis.com/translate_a/single?client=gtx&dt=t'
