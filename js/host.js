@@ -34,14 +34,14 @@ const DEFAULTS = {
   lines: 3,
   layout: 'auto',
   theme: 'dark',
-  relay: 'off',
+  relay: 'firebase',
   azureConn: '',
   azureHub: 'livetranslate',
   firebaseConfig: '',
   room: '',
   relayInterim: true,
   hostPin: '',
-  cfgVersion: 2,
+  cfgVersion: 3,
 };
 
 const newRoom = () => Array.from(crypto.getRandomValues(new Uint8Array(6)))
@@ -55,7 +55,18 @@ let S = { ...DEFAULTS };
 for (const k of Object.keys(DEFAULTS)) if (k in saved) S[k] = saved[k];
 if (saved.freeLang && !('speakLang' in saved)) S.speakLang = saved.freeLang;
 // v2: live, sentence-by-sentence captions need translation while speaking
-if (saved.cfgVersion !== 2) { S.interimTr = true; S.relayInterim = true; S.cfgVersion = 2; }
+if ((saved.cfgVersion || 0) < 2) { S.interimTr = true; S.relayInterim = true; }
+// v3: the company Firebase project is built in, so phones work on every device out of the box
+if ((saved.cfgVersion || 0) < 3 && S.relay === 'off') S.relay = 'firebase';
+S.cfgVersion = 3;
+
+// Company default Firebase web config (js/firebase-config.js). A web config is public by design;
+// access is controlled by the Realtime Database rules and the API key's website restriction.
+let FB_DEFAULT = '';
+const fbDefaultReady = import('./firebase-config.js')
+  .then(m => { FB_DEFAULT = m.DEFAULT_FIREBASE_CONFIG ? JSON.stringify(m.DEFAULT_FIREBASE_CONFIG) : ''; })
+  .catch(() => {});
+const fbConfig = () => S.firebaseConfig.trim() || FB_DEFAULT;
 if (!S.room) S.room = newRoom();
 const save = () => localStorage.setItem(STORE, JSON.stringify(S));
 save();
@@ -234,7 +245,7 @@ async function restartRelay() {
   if (relay) { try { relay.close(); } catch {} relay = null; }
   viewerCount = 0; updateViewerCount();
   if (S.relay === 'off') return;
-  if (S.relay === 'firebase' && !S.firebaseConfig.trim()) {
+  if (S.relay === 'firebase' && !fbConfig()) {
     status('วาง Firebase config ในตั้งค่าข้อ 4 เพื่อเปิดช่องทางมือถือ', 'warn');
     return;
   }
@@ -245,7 +256,7 @@ async function restartRelay() {
   relayError = '';
   try {
     relay = await createHostRelay(S.relay, {
-      room: S.room, azureConn: S.azureConn, azureHub: S.azureHub, firebaseConfig: S.firebaseConfig,
+      room: S.room, azureConn: S.azureConn, azureHub: S.azureHub, firebaseConfig: fbConfig(),
       server: !!(SERVER && SERVER.pubsub), pin: S.hostPin,
     }, {
       onStatus: (m, l) => status(m, l),
@@ -381,7 +392,7 @@ function openShare() {
   if (!ready) {
     $('#shareSetupMsg').textContent = S.relay === 'off'
       ? 'เครื่องนี้ยังไม่ได้เลือกช่องทางส่งคำแปลไปมือถือ เลือก Firebase แล้ววาง Firebase config ในตั้งค่าข้อ 4'
-      : S.relay === 'firebase' && !S.firebaseConfig.trim()
+      : S.relay === 'firebase' && !fbConfig()
         ? 'เครื่องนี้ยังไม่มี Firebase config วาง config ในตั้งค่าข้อ 4 ก่อน'
         : 'ช่องทางมือถือยังเชื่อมต่อไม่สำเร็จ' + (relayError ? ': ' + relayError : '');
     return;
@@ -481,6 +492,7 @@ wire();
 syncVisibility();
 applyDisplay();
 (async () => {
+  await fbDefaultReady;
   SERVER = await detectServer();
   if (SERVER) showServer();
   else if (S.translator === 'server') { S.translator = 'google'; $('#translator').value = 'google'; save(); }
