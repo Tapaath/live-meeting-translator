@@ -352,6 +352,7 @@ async function start() {
     if (engine !== current) return;
     running = true;
     setRunningUI('on');
+    hostBus && hostBus.postMessage({ t: 'started', tab: TAB_ID });
     try { wakeLock = await navigator.wakeLock?.request('screen'); } catch {}
   } catch (e) {
     console.error(e);
@@ -362,6 +363,21 @@ async function start() {
     openSettings(true);
   }
 }
+
+// Only one tab may listen at a time: several open control rooms would each hear the
+// microphone and send every sentence again.
+const TAB_ID = Math.random().toString(36).slice(2);
+const hostBus = 'BroadcastChannel' in window ? new BroadcastChannel('lmt-host') : null;
+if (hostBus) hostBus.onmessage = (e) => {
+  const m = e.data || {};
+  if (m.tab === TAB_ID) return;
+  if (m.t === 'started' && (engine || running)) {
+    stop().then(() => status('หยุดฟังในแท็บนี้แล้ว เพราะมีการเริ่มแปลในแท็บ/หน้าต่างอื่น (Stopped: another tab started)', 'warn'));
+  }
+  if (m.t === 'hello' && (engine || running)) hostBus.postMessage({ t: 'busy', tab: TAB_ID });
+  if (m.t === 'busy' && !running) status('มีห้องควบคุมอีกแท็บกำลังแปลอยู่ ถ้ากดเริ่มที่นี่ แท็บนั้นจะหยุดเอง', 'warn');
+};
+hostBus && hostBus.postMessage({ t: 'hello', tab: TAB_ID });
 
 async function stop() {
   if (!engine && !running) return;

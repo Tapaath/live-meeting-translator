@@ -151,29 +151,56 @@ function speak(s) {
 }
 
 /* ------------------------------------------------ messages */
-function upsert(seg) {
-  let s = segMap.get(seg.id);
-  if (!s) {
-    s = { ...seg, tr: { ...(seg.tr || {}) } };
-    segMap.set(s.id, s);
-    segs.push(s);
-    // Live only: keep just the most recent lines in memory and on screen.
-    while (segs.length > MAX_KEEP) {
-      const old = segs.shift();
-      segMap.delete(old.id); spoken.delete(old.id);
-      document.querySelector(`.vseg[data-id="${CSS.escape(old.id)}"]`)?.remove();
-    }
-  } else {
-    Object.assign(s, { src: seg.src, text: seg.text, final: seg.final || s.final });
-    s.tr = { ...s.tr, ...(seg.tr || {}) };
+// Safety net: if the same sentence arrives again under a new id (several listening tabs,
+// a browser that repeats results), keep it on the line it is already on.
+const DUP_MS = 6000;
+const alias = new Map();
+const norm = (t) => (t || '').toLowerCase().replace(/[\s.,!?;:'"()\-…、。，！？]/g, '');
+const related = (a, b) => !!a && !!b && (a === b || a.startsWith(b) || b.startsWith(a));
+
+function addSeg(seg) {
+  const s = { ...seg, tr: { ...(seg.tr || {}) }, at: Date.now() };
+  segMap.set(s.id, s);
+  segs.push(s);
+  // Live only: keep just the most recent lines in memory and on screen.
+  while (segs.length > MAX_KEEP) {
+    const old = segs.shift();
+    segMap.delete(old.id); spoken.delete(old.id);
+    for (const [k, v] of alias) if (v === old.id) alias.delete(k);
+    document.querySelector(`.vseg[data-id="${CSS.escape(old.id)}"]`)?.remove();
   }
   return s;
+}
+
+function upsert(seg) {
+  let s = segMap.get(seg.id);
+  if (s) {
+    Object.assign(s, { src: seg.src, text: seg.text, final: seg.final || s.final, at: Date.now() });
+    s.tr = { ...s.tr, ...(seg.tr || {}) };
+    return s;
+  }
+  const target = alias.has(seg.id) ? segMap.get(alias.get(seg.id)) : null;
+  if (target) {
+    const a = norm(target.text), b = norm(seg.text);
+    if (!related(a, b)) { alias.delete(seg.id); return addSeg(seg); } // it became a new sentence
+    if (b.length >= a.length) {
+      Object.assign(target, { text: seg.text, final: seg.final || target.final, at: Date.now() });
+      target.tr = { ...target.tr, ...(seg.tr || {}) };
+    }
+    return target;
+  }
+  const last = segs[segs.length - 1];
+  if (last && last.src === seg.src && Date.now() - last.at < DUP_MS && related(norm(last.text), norm(seg.text))) {
+    alias.set(seg.id, last.id);
+    return upsert(seg);
+  }
+  return addSeg(seg);
 }
 
 function onMessage(m) {
   if (!m || typeof m !== 'object') return;
   if (m.t === 'meta' && Array.isArray(m.langs)) { available = m.langs; return; }
-  if (m.t === 'clear') { segs.length = 0; segMap.clear(); renderAll(); return; }
+  if (m.t === 'clear') { segs.length = 0; segMap.clear(); alias.clear(); renderAll(); return; }
   if (m.t === 'seg' && m.seg) {
     const s = upsert(m.seg);
     renderOne(s);
