@@ -180,6 +180,8 @@ body.presenting .stage { padding: 10px; }
 .modal-card h3 { margin: 0 0 4px; color: var(--tw-navy); font-weight: 600; }
 .modal-card .row input { flex: 1; padding: 8px; border-radius: var(--r-sm); border: 1.5px solid var(--tw-gray-200); background: var(--tw-gray-50); font-size: 12px; }
 .modal .close { position: absolute; top: 8px; right: 12px; background: none; border: 0; font-size: 26px; cursor: pointer; color: var(--tw-gray-400); }
+.share-setup { margin-top: 14px; }
+.share-setup p { color: var(--tw-ink); line-height: 1.6; }
 .qr { background: #fff; border: 3px solid var(--tw-navy); border-radius: var(--r-md); padding: 10px; margin: 16px auto; width: min(300px, 100%); }
 .qr svg { width: 100%; height: auto; display: block; }
 
