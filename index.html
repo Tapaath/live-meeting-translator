@@ -155,9 +155,16 @@
     <button class="close" data-close>&times;</button>
     <h3>ให้ผู้เข้าประชุมดูคำแปลบนมือถือ</h3>
     <p class="muted">สแกน QR แล้วเลือกภาษาของตัวเอง · Scan and choose your language</p>
-    <div id="qrBox" class="qr"></div>
-    <div class="row"><input id="shareUrl" type="text" readonly><button id="btnCopy" class="btn small">Copy</button></div>
-    <p id="shareNote" class="hint"></p>
+    <div id="shareReady">
+      <div id="qrBox" class="qr"></div>
+      <div class="row"><input id="shareUrl" type="text" readonly><button id="btnCopy" class="btn small">Copy</button></div>
+      <p id="shareNote" class="hint"></p>
+    </div>
+    <div id="shareSetup" class="share-setup hidden">
+      <p id="shareSetupMsg"></p>
+      <button id="btnGoRelay" class="btn primary">ไปตั้งค่าช่องทางมือถือ (ข้อ 4)</button>
+      <p class="hint">ค่าตั้งค่าเก็บแยกในแต่ละเครื่องและแต่ละเบราว์เซอร์ เครื่องใหม่ต้องตั้งครั้งแรกหนึ่งครั้ง</p>
+    </div>
   </div>
 </div>
 
