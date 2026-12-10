@@ -4,7 +4,13 @@ import { createViewerRelay } from './relay.js';
 const $ = (s) => document.querySelector(s);
 const STORE = 'lmt.viewer.v1'; // display preferences only, never captions
 const MAX_KEEP = 12;          // captions held in memory / on screen
-const BAR = new URLSearchParams(location.search).get('bar') === '1'; // horizontal caption-bar window
+// Phones and tablets always get the normal full page: no pop-up window, no caption-bar mode.
+const UA = navigator.userAgent;
+const MOBILE = /Android|iPhone|iPad|iPod|Mobile|Silk|Kindle/i.test(UA)
+  || (/Macintosh/.test(UA) && navigator.maxTouchPoints > 1) // iPadOS reports itself as a Mac
+  || matchMedia('(pointer: coarse)').matches;
+const CAN_PIP = !MOBILE && 'documentPictureInPicture' in window;
+const BAR = !MOBILE && new URLSearchParams(location.search).get('bar') === '1'; // horizontal caption-bar window
 
 const T = {
   en: { choose: 'Choose your language', original: 'Original', speak: 'Read aloud', waiting: 'Waiting for captions…', latest: 'Latest ↓', novoice: 'No voice for this language on this device' },
@@ -99,7 +105,7 @@ function renderBar() {
 let pipWin = null;
 async function openPopup() {
   // Best: Document Picture-in-Picture (Chrome / Edge 116+): a small always-on-top window.
-  if (window.documentPictureInPicture) {
+  if (CAN_PIP) {
     try {
       pipWin = await window.documentPictureInPicture.requestWindow({ width: Math.min(1100, screen.availWidth - 40), height: 130 });
       for (const n of document.head.querySelectorAll('link[rel=stylesheet], style')) {
@@ -120,10 +126,8 @@ async function openPopup() {
       return;
     } catch (e) { console.warn('Picture-in-Picture not available', e); }
   }
-  // Fallback: a small normal pop-up window in caption-bar mode.
-  const u = new URL(location.href);
-  u.searchParams.set('bar', '1');
-  window.open(u.href, 'lmt-bar', `popup=yes,width=${Math.min(1100, screen.availWidth - 40)},height=150`);
+  // No new windows: on browsers without Picture-in-Picture the captions stay on this page.
+  $('#vStatus').textContent = 'เบราว์เซอร์นี้เปิดหน้าต่างลอยไม่ได้ ใช้ Chrome หรือ Edge บนคอมพิวเตอร์';
 }
 
 function scrollEnd() {
@@ -195,7 +199,7 @@ function boot() {
     } else speechSynthesis.cancel();
   };
   if (BAR) document.body.classList.add('bar-only');
-  else if (matchMedia('(pointer: fine) and (min-width: 700px)').matches) $('#vPop').classList.remove('hidden');
+  else if (CAN_PIP && matchMedia('(min-width: 700px)').matches) $('#vPop').classList.remove('hidden');
   $('#vPop').onclick = openPopup;
   $('#vTheme').onclick = () => { P.theme = P.theme === 'light' ? 'dark' : 'light'; save(); applyUi(); };
   $('#vSmaller').onclick = () => { P.size = Math.max(16, P.size - 2); save(); applyUi(); };
