@@ -6,12 +6,12 @@
 // - Only the few lines currently on screen are held in memory and they are discarded as new
 //   lines arrive, when "ล้างหน้าจอ" is pressed, or when the page is closed.
 // - localStorage keeps display/settings preferences only, never meeting content.
-import { LANGS, byCode } from './langs.js?v=20261211a';
-import { translateAll } from './translator.js?v=20261211a';
-import { WebSpeechEngine, webSpeechSupported } from './engine-webspeech.js?v=20261211a';
-import { createHostRelay } from './relay.js?v=20261211a';
-import { DemoEngine } from './engine-demo.js?v=20261211a';
-import { detectServer } from './server.js?v=20261211a';
+import { LANGS, byCode } from './langs.js?v=20261211b';
+import { translateAll, prepareLocal, localSupported, localReady } from './translator.js?v=20261211b';
+import { WebSpeechEngine, webSpeechSupported } from './engine-webspeech.js?v=20261211b';
+import { createHostRelay } from './relay.js?v=20261211b';
+import { DemoEngine } from './engine-demo.js?v=20261211b';
+import { detectServer } from './server.js?v=20261211b';
 
 const DEMO = new URLSearchParams(location.search).has('demo');
 
@@ -23,7 +23,7 @@ const MAX_KEEP = 14; // segments held in memory (enough for the largest "lines" 
 /* ------------------------------------------------------------------ settings */
 const DEFAULTS = {
   speakLang: 'th',
-  translator: 'google',
+  translator: 'local',
   trKey: '',
   trRegion: 'southeastasia',
   interimTr: true,
@@ -41,7 +41,7 @@ const DEFAULTS = {
   room: '',
   relayInterim: true,
   hostPin: '',
-  cfgVersion: 3,
+  cfgVersion: 4,
 };
 
 const newRoom = () => Array.from(crypto.getRandomValues(new Uint8Array(6)))
@@ -58,12 +58,14 @@ if (saved.freeLang && !('speakLang' in saved)) S.speakLang = saved.freeLang;
 if ((saved.cfgVersion || 0) < 2) { S.interimTr = true; S.relayInterim = true; }
 // v3: the company Firebase project is built in, so phones work on every device out of the box
 if ((saved.cfgVersion || 0) < 3 && S.relay === 'off') S.relay = 'firebase';
-S.cfgVersion = 3;
+// v4: the on-device translator (with Google as fallback) is faster and has no rate limit
+if ((saved.cfgVersion || 0) < 4 && S.translator === 'google') S.translator = 'local';
+S.cfgVersion = 4;
 
 // Company default Firebase web config (js/firebase-config.js). A web config is public by design;
 // access is controlled by the Realtime Database rules and the API key's website restriction.
 let FB_DEFAULT = '';
-const fbDefaultReady = import('./firebase-config.js?v=20261211a')
+const fbDefaultReady = import('./firebase-config.js?v=20261211b')
   .then(m => { FB_DEFAULT = m.DEFAULT_FIREBASE_CONFIG ? JSON.stringify(m.DEFAULT_FIREBASE_CONFIG) : ''; })
   .catch(() => {});
 const fbConfig = () => S.firebaseConfig.trim() || FB_DEFAULT;
@@ -126,6 +128,7 @@ function bindForm() {
 function syncVisibility() {
   const srvPubsub = !!(SERVER && SERVER.pubsub);
   $('#azTrBox').classList.toggle('hidden', S.translator !== 'azure');
+  localStatus();
   $('#relayManaged').classList.toggle('hidden', !(srvPubsub && S.relay === 'azure'));
   $('#azRelayBox').classList.toggle('hidden', S.relay !== 'azure' || srvPubsub);
   $('#fbBox').classList.toggle('hidden', S.relay !== 'firebase');
@@ -335,7 +338,7 @@ function scheduleLiveTr() {
     }
     trBusy = false;
     if (liveSeg && !liveSeg.final) scheduleLiveTr();
-  }, S.translator === 'google' ? 1500 : 900);
+  }, S.translator === 'google' ? 1500 : S.translator === 'local' ? 600 : 900);
 }
 
 /* ------------------------------------------------------------------ engine callbacks */
@@ -373,9 +376,29 @@ function onFinal(seg) {
   if (!DEMO) translateSeg(s); // live translations stay on screen until the final ones arrive
 }
 
+/* ------------------------------------------------------------------ on-device translator */
+function localStatus() {
+  const el = $('#localStat');
+  if (!el) return;
+  if (S.translator !== 'local') { el.classList.add('hidden'); return; }
+  el.classList.remove('hidden');
+  if (!localSupported()) { el.textContent = 'เบราว์เซอร์นี้ยังแปลในเครื่องไม่ได้ (ต้องใช้ Chrome 138+ หรือ Edge รุ่นใหม่) จะใช้ Google แทน'; return; }
+  const others = S.targets.filter(t => t !== S.speakLang);
+  const ok = localReady(S.speakLang, others);
+  const google = others.filter(t => !ok.includes(t));
+  el.textContent = `แปลในเครื่อง: ${ok.map(t => byCode[t].flag).join(', ') || 'กำลังเตรียม...'}` + (google.length ? ` · ใช้ Google: ${google.map(t => byCode[t].flag).join(', ')}` : '');
+}
+function prepLocal() {
+  const sources = ['th', 'en'];
+  prepareLocal(sources, S.targets, localStatus).then(localStatus);
+  localStatus();
+}
+
 /* ------------------------------------------------------------------ start / stop */
 async function start() {
   if (S.targets.length === 0) { status('กรุณาเลือกภาษาอย่างน้อย 1 ภาษา', 'error'); return; }
+  // Must run inside the Start click: the browser only downloads translation models after a click.
+  if (!DEMO && S.translator === 'local') prepLocal();
   setRunningUI('starting');
   try {
     if (DEMO) {

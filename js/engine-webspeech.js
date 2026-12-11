@@ -1,10 +1,13 @@
 // Free mode: the browser's built-in speech recognition (Chrome / Edge).
 // Listens to the default microphone only, one language at a time.
-import { byCode } from './langs.js?v=20261211a';
+import { byCode } from './langs.js?v=20261211b';
 
 // Some browsers (Edge, Chrome on Android) send the same sentence several times,
 // or each time with everything said so far. Treat those as one line.
 const DUP_WINDOW_MS = 6000;
+// Long sentences: Chrome stalls and drops text when one result grows very long, so the
+// current round is closed at about this many characters and listening restarts at once.
+const SEG_MAX = { th: 110, en: 160 };
 const norm = (t) => (t || '').toLowerCase().replace(/[\s.,!?;:'"()\-…、。，！？]/g, '');
 /** Append b to a, unless b already contains a (cumulative result) or a already contains b. */
 function joinText(a, b) {
@@ -93,7 +96,13 @@ export class WebSpeechEngine {
       }
       if (!this.segId) this.segId = this._newId();
       this.lastInterim = interim;
+      this.retry = 0;
       this.o.onInterim({ id: this.segId, src: this.lang, text: interim });
+      if (interim.length > (SEG_MAX[this.lang] || 140) && !this.cut && this.rec === rec) {
+        this.cut = true;
+        this.o.onRaw && this.o.onRaw(`rec#${rec.__n} cut at ${interim.length} chars`);
+        try { rec.stop(); } catch {}
+      }
     };
 
     rec.onerror = (e) => {
@@ -103,7 +112,12 @@ export class WebSpeechEngine {
         this.o.onStatus('ไม่ได้รับอนุญาตให้ใช้ไมโครโฟน (Microphone permission denied)', 'error');
         return;
       }
-      this.o.onStatus(`Speech recognition: ${e.error}`, 'warn');
+      if (e.error === 'language-not-supported') {
+        this.running = false;
+        this.o.onStatus('เบราว์เซอร์นี้ถอดเสียงภาษาที่เลือกไม่ได้', 'error');
+        return;
+      }
+      this.o.onStatus(`การฟังสะดุด (${e.error}) กำลังลองใหม่...`, 'warn');
     };
 
     // Chrome ends the session after silence / ~60 s. Restart while we are running.
@@ -112,14 +126,29 @@ export class WebSpeechEngine {
       // Flush a dangling interim as final so it is not lost.
       if (this.segId && this.lastInterim.trim()) this._final(this.lastInterim);
       this.segId = null; this.lastInterim = '';
-      if (this.running) setTimeout(() => { try { this.rec && this.rec.start(); } catch {} }, 250);
+      if (!this.running || this.rec !== rec) return;
+      // Straight back after a deliberate cut; back off a little if the service keeps dropping.
+      const delay = this.cut ? 60 : Math.min(3000, 250 * (++this.retry));
+      this.cut = false;
+      setTimeout(() => {
+        if (!this.running || this.rec !== rec) return;
+        try { rec.start(); this.o.onStatus(`กำลังฟัง (Listening): ${byCode[this.lang].native}`, 'ok'); } catch {}
+      }, delay);
     };
     return rec;
   }
 
   async start() {
     if (!webSpeechSupported()) throw new Error('เบราว์เซอร์นี้ไม่รองรับ Speech Recognition กรุณาใช้ Google Chrome หรือ Microsoft Edge');
+    // Keep the microphone open for the whole session so every restart is instant.
+    if (!this.mic && navigator.mediaDevices?.getUserMedia) {
+      try { this.mic = await navigator.mediaDevices.getUserMedia({ audio: true }); }
+      catch (e) {
+        if (e && (e.name === 'NotAllowedError' || e.name === 'SecurityError')) throw new Error('ไม่ได้รับอนุญาตให้ใช้ไมโครโฟน กดอนุญาตที่แถบที่อยู่ของเบราว์เซอร์');
+      }
+    }
     this.running = true;
+    this.retry = 0; this.cut = false;
     this.rec = this._create();
     this.rec.start();
     this.o.onStatus(`กำลังฟัง (Listening): ${byCode[this.lang].native}`, 'ok');
@@ -141,6 +170,7 @@ export class WebSpeechEngine {
 
   stop() {
     this.running = false;
+    if (this.mic) { this.mic.getTracks().forEach(t => t.stop()); this.mic = null; }
     if (this.rec) { try { this.rec.stop(); } catch {} }
     this.rec = null;
   }
