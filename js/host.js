@@ -6,12 +6,12 @@
 // - Only the few lines currently on screen are held in memory and they are discarded as new
 //   lines arrive, when "ล้างหน้าจอ" is pressed, or when the page is closed.
 // - localStorage keeps display/settings preferences only, never meeting content.
-import { LANGS, byCode } from './langs.js?v=20261210b';
-import { translateAll } from './translator.js?v=20261210b';
-import { WebSpeechEngine, webSpeechSupported } from './engine-webspeech.js?v=20261210b';
-import { createHostRelay } from './relay.js?v=20261210b';
-import { DemoEngine } from './engine-demo.js?v=20261210b';
-import { detectServer } from './server.js?v=20261210b';
+import { LANGS, byCode } from './langs.js?v=20261211a';
+import { translateAll } from './translator.js?v=20261211a';
+import { WebSpeechEngine, webSpeechSupported } from './engine-webspeech.js?v=20261211a';
+import { createHostRelay } from './relay.js?v=20261211a';
+import { DemoEngine } from './engine-demo.js?v=20261211a';
+import { detectServer } from './server.js?v=20261211a';
 
 const DEMO = new URLSearchParams(location.search).has('demo');
 
@@ -63,7 +63,7 @@ S.cfgVersion = 3;
 // Company default Firebase web config (js/firebase-config.js). A web config is public by design;
 // access is controlled by the Realtime Database rules and the API key's website restriction.
 let FB_DEFAULT = '';
-const fbDefaultReady = import('./firebase-config.js?v=20261210b')
+const fbDefaultReady = import('./firebase-config.js?v=20261211a')
   .then(m => { FB_DEFAULT = m.DEFAULT_FIREBASE_CONFIG ? JSON.stringify(m.DEFAULT_FIREBASE_CONFIG) : ''; })
   .catch(() => {});
 const fbConfig = () => S.firebaseConfig.trim() || FB_DEFAULT;
@@ -339,7 +339,23 @@ function scheduleLiveTr() {
 }
 
 /* ------------------------------------------------------------------ engine callbacks */
+// The spoken-language switch can be wrong (pressed E by accident). Thai and English use
+// different scripts, so the text itself says which one it is.
+const THAI_RE = /[\u0E00-\u0E7F]/;
+let srcMismatch = 0;
+function fixSrc(seg, isFinal) {
+  let src = seg.src;
+  if (THAI_RE.test(seg.text)) src = 'th';
+  else if (/[a-z]/i.test(seg.text) && seg.src === 'th') src = 'en';
+  if (isFinal) {
+    srcMismatch = src !== S.speakLang ? srcMismatch + 1 : 0;
+    if (srcMismatch >= 2) status(`ภาษาที่พูดตั้งไว้เป็น ${byCode[S.speakLang].native} แต่ได้ยินเป็น ${byCode[src].native} กดปุ่ม ${src === 'th' ? 'TH (หรือคีย์ T)' : 'EN (หรือคีย์ E)'} ด้านบนเพื่อให้ฟังแม่นขึ้น`, 'warn');
+  }
+  return src === seg.src ? seg : { ...seg, src };
+}
+
 function onInterim(seg) {
+  if (!DEMO) seg = fixSrc(seg, false);
   seg = canon(seg); if (!seg) return;
   const s = upsert(seg, false);
   liveSeg = s;
@@ -348,6 +364,7 @@ function onInterim(seg) {
 }
 
 function onFinal(seg) {
+  if (!DEMO) seg = fixSrc(seg, true);
   seg = canon(seg); if (!seg) return;
   const s = upsert(seg, true);
   if (liveSeg === s) liveSeg = null;

@@ -1,5 +1,5 @@
-import { LANGS, byCode } from './langs.js?v=20261210b';
-import { createViewerRelay } from './relay.js?v=20261210b';
+import { LANGS, byCode } from './langs.js?v=20261211a';
+import { createViewerRelay } from './relay.js?v=20261211a';
 
 const $ = (s) => document.querySelector(s);
 const STORE = 'lmt.viewer.v1'; // display preferences only, never captions

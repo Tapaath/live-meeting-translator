@@ -1,6 +1,6 @@
 // Free mode: the browser's built-in speech recognition (Chrome / Edge).
 // Listens to the default microphone only, one language at a time.
-import { byCode } from './langs.js?v=20261210b';
+import { byCode } from './langs.js?v=20261211a';
 
 // Some browsers (Edge, Chrome on Android) send the same sentence several times,
 // or each time with everything said so far. Treat those as one line.
