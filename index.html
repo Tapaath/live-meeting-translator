@@ -8,7 +8,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Prompt:wght@300;400;500;600;700&family=Noto+Sans+Khmer:wght@400;500;600&family=Noto+Sans+Myanmar:wght@400;500;600&family=Noto+Sans+SC:wght@400;500;600&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="css/style.css?v=20261211a">
+  <link rel="stylesheet" href="css/style.css?v=20261211b">
 </head>
 <body class="host theme-dark">
 
@@ -57,6 +57,7 @@
       <summary>1. การฟังและแปล <span class="muted">Chrome / Edge</span></summary>
       <label>Translator
         <select id="translator">
+          <option value="local">แปลในเครื่อง (Chrome/Edge) + Google สำรอง · แนะนำ</option>
           <option value="google">Google Translate (ฟรี ไม่ต้องมี key)</option>
           <option value="azure">Azure AI Translator (Microsoft · มี free tier)</option>
           <option value="server" id="optTrServer" hidden>Azure AI Translator (server บริษัท)</option>
@@ -67,6 +68,8 @@
         <label>Translator Region<input type="text" id="trRegion" placeholder="southeastasia"></label>
       </div>
       <label class="check"><input type="checkbox" id="interimTr"> แปลระหว่างพูด (แนะนำ) <small class="muted">มือถือเห็นคำแปลสดทีละประโยคขณะพูด</small></label>
+      <p id="localStat" class="hint hidden"></p>
+      <p class="hint">แปลในเครื่อง: เร็ว ไม่จำกัดจำนวนครั้ง และข้อความไม่ออกจากเครื่อง ครั้งแรกที่กดเริ่มแปล เบราว์เซอร์จะดาวน์โหลดภาษา (ครั้งเดียว) ภาษาที่เครื่องแปลเองไม่ได้ จะใช้ Google แทนอัตโนมัติ</p>
       <p class="hint">ความเป็นส่วนตัว: Azure AI Translator ไม่จัดเก็บข้อความที่ส่งแปล (Microsoft No-Trace) ส่วน Google Translate ที่ใช้ฟรีไม่มีข้อตกลงระดับองค์กร สำหรับประชุมที่มีข้อมูลลับให้ใช้ Azure และเปิดด้วย Edge</p>
       <p class="hint">รับเสียงจากไมโครโฟนที่ตั้งเป็นค่าเริ่มต้นของเครื่อง เลือกภาษาที่กำลังพูดด้วยปุ่ม ไทย / English ด้านบน (คีย์ลัด T / E)</p>
     </details>
@@ -147,7 +150,7 @@
   <span id="statusMsg">ยังไม่เริ่ม (Idle)</span>
   <span class="grow"></span>
   <span id="viewerCount" class="muted"></span>
-  <span class="muted ver" title="เวอร์ชันของโค้ดที่ทำงานอยู่">v20261211a</span>
+  <span class="muted ver" title="เวอร์ชันของโค้ดที่ทำงานอยู่">v20261211b</span>
 </footer>
 <div id="dbg" class="dbg hidden"></div>
 
@@ -172,6 +175,6 @@
 
 <script src="vendor/peerjs.min.js"></script>
 <script src="vendor/qrcode.js"></script>
-<script type="module" src="js/host.js?v=20261211a"></script>
+<script type="module" src="js/host.js?v=20261211b"></script>
 </body>
 </html>
